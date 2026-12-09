@@ -1,0 +1,70 @@
+name: Build & Release AuroraVisualiser TV (OpenGL)
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Generate AoM Aurora App Icons & Android TV Banner
+        run: |
+          python3 -m pip install --quiet pillow numpy
+          python3 scripts/generate_assets.py
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate Release Keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/release.keystore \
+            -alias aom_aurora \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=AoM, OU=Dev, O=AoM, L=Birkenhead, C=GB"
+
+      - name: Build Signed Release APK
+        run: gradle assembleRelease --no-daemon
+
+      - name: Rename APK Artifact
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk AuroraVisualiser-TV-v2.0-GL.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuroraVisualiser-TV-v2.0-GL
+          path: AuroraVisualiser-TV-v2.0-GL.apk
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0-build-${{ github.run_number }}
+          name: AuroraVisualiser TV v2.0 (Build ${{ github.run_number }})
+          body: |
+            Automated OpenGL ES 3.0 release build for Android TV.
+            - Hardware-accelerated 60fps 4K GLSL shaders
+            - Fixed Oscilloscope with live PCM + harmonic synthesis fallback
+            - Upgraded 4-layer 3D Parallax Rain, Aurora Borealis, Fireflies & Plasma presets
+            - 12 color palettes + per-preset memory
+          files: AuroraVisualiser-TV-v2.0-GL.apk

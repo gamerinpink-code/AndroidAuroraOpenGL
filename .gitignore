@@ -1,0 +1,12 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+app/release.keystore
+app/src/main/res/mipmap-*
+app/src/main/res/drawable-xhdpi/tv_banner.png
