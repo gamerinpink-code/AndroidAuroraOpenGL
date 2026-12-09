@@ -13,14 +13,26 @@ class AudioEngine {
     @Volatile var beat = 0f
 
     // Adjustable gain multiplier (0.25x to 4.0x)
-    @Volatile var gain = 1.2f
+    @Volatile var gain = 1.4f
 
     // 256-byte unsigned waveform (0..255, 128 = center) uploaded to OpenGL 1D texture
     val waveformBuffer = ByteArray(256) { 128.toByte() }
     // 256-byte unsigned FFT spectrum uploaded to OpenGL 1D texture for radial/spectrum shaders
     val fftBuffer = ByteArray(256) { 0.toByte() }
 
-    private var rollingBassAvg = 0.05f
+    // Spectral flux onset detection history (43 frames ≈ 1 second at ~43Hz capture rate)
+    private val historySize = 43
+    private val subBassFluxHistory = FloatArray(historySize)
+    private val punchFluxHistory = FloatArray(historySize)
+    private val snareFluxHistory = FloatArray(historySize)
+    private var historyIndex = 0
+    private var historyFilled = 0
+
+    // Previous frame bin magnitudes for half-wave rectified spectral flux
+    private var prevMagnitudes = FloatArray(0)
+    private var lastBeatTimeNs = 0L
+    private val minBeatIntervalNs = 165_000_000L // 165ms debounce (~360 BPM max sixteenth-note cap)
+
     private var synthPhase = 0f
     private var lastUpdateNs = System.nanoTime()
 
@@ -59,18 +71,46 @@ class AudioEngine {
         val n = fft.size / 2
         if (n < 16) return
 
-        var bassSum = 0f
-        var midSum = 0f
-        var highSum = 0f
+        if (prevMagnitudes.size != n) {
+            prevMagnitudes = FloatArray(n)
+        }
+
+        var subBassSum = 0f   // ~20 - 85 Hz (sub kick body)
+        var punchSum = 0f     // ~85 - 220 Hz (kick punch & bass transients)
+        var midSum = 0f       // ~220 - 2000 Hz (vocals, synths, guitars)
+        var highSum = 0f      // ~2000 - 12000 Hz (hi-hats, cymbals, air)
+
+        var subBassFlux = 0f
+        var punchFlux = 0f
+        var snareFlux = 0f
 
         for (i in 1 until n) {
             val re = fft[2 * i].toFloat()
             val im = fft[2 * i + 1].toFloat()
-            val mag = (hypot(re, im) / 128f) * gain
+            // Compress dynamic range slightly with sqrt so quiet & loud tracks trigger consistently
+            val rawMag = (hypot(re, im) / 128f) * gain
+            val mag = sqrt(rawMag.coerceAtLeast(0f))
+
+            // Half-wave rectified spectral flux: only count positive energy increases (transients/onsets)
+            val delta = (mag - prevMagnitudes[i]).coerceAtLeast(0f)
+            prevMagnitudes[i] = mag
+
             when {
-                i <= 6 -> bassSum += mag
-                i <= 36 -> midSum += mag
-                i <= 140 -> highSum += mag
+                i <= 3 -> {
+                    subBassSum += rawMag
+                    subBassFlux += delta
+                }
+                i <= 8 -> {
+                    punchSum += rawMag
+                    punchFlux += delta
+                }
+                i <= 42 -> {
+                    midSum += rawMag
+                    if (i in 10..28) snareFlux += delta
+                }
+                i <= 150 -> {
+                    highSum += rawMag
+                }
             }
         }
 
@@ -82,23 +122,73 @@ class AudioEngine {
             val im = fft[2 * idx + 1].toFloat()
             val mag = (hypot(re, im) / 110f) * gain
             val prev = (fftBuffer[bin].toInt() and 0xFF) / 255f
-            val smoothed = if (mag > prev) prev * 0.3f + mag * 0.7f else prev * 0.82f + mag * 0.18f
+            val smoothed = if (mag > prev) prev * 0.28f + mag * 0.72f else prev * 0.82f + mag * 0.18f
             fftBuffer[bin] = (smoothed.coerceIn(0f, 1f) * 255f).toInt().toByte()
         }
 
-        val rawBass = (bassSum / 6f).coerceIn(0f, 1.8f)
-        val rawMid = (midSum / 30f).coerceIn(0f, 1.8f)
-        val rawHigh = (highSum / 104f).coerceIn(0f, 1.8f)
+        val rawBass = ((subBassSum * 1.15f + punchSum * 0.85f) / 8f).coerceIn(0f, 1.8f)
+        val rawMid = (midSum / 34f).coerceIn(0f, 1.8f)
+        val rawHigh = (highSum / 108f).coerceIn(0f, 1.8f)
 
-        bass = if (rawBass > bass) bass * 0.35f + rawBass * 0.65f else bass * 0.86f + rawBass * 0.14f
-        mid = if (rawMid > mid) mid * 0.40f + rawMid * 0.60f else mid * 0.88f + rawMid * 0.12f
-        high = if (rawHigh > high) high * 0.35f + rawHigh * 0.65f else high * 0.85f + rawHigh * 0.15f
+        bass = if (rawBass > bass) bass * 0.30f + rawBass * 0.70f else bass * 0.85f + rawBass * 0.15f
+        mid = if (rawMid > mid) mid * 0.38f + rawMid * 0.62f else mid * 0.87f + rawMid * 0.13f
+        high = if (rawHigh > high) high * 0.32f + rawHigh * 0.68f else high * 0.84f + rawHigh * 0.16f
 
-        rollingBassAvg = rollingBassAvg * 0.94f + rawBass * 0.06f
-        if (rawBass > rollingBassAvg * 1.30f && rawBass > 0.10f) {
-            beat = 1.0f
+        // Normalize band flux by bin count
+        val normSubFlux = subBassFlux / 3f
+        val normPunchFlux = punchFlux / 5f
+        val normSnareFlux = snareFlux / 19f
+
+        // Record into circular rolling window
+        subBassFluxHistory[historyIndex] = normSubFlux
+        punchFluxHistory[historyIndex] = normPunchFlux
+        snareFluxHistory[historyIndex] = normSnareFlux
+        historyIndex = (historyIndex + 1) % historySize
+        if (historyFilled < historySize) historyFilled++
+
+        // Adaptive Z-score threshold (mean + 1.55 * standard deviation) per band
+        val subScore = computeOnsetScore(normSubFlux, subBassFluxHistory, historyFilled, 1.55f, 0.035f)
+        val punchScore = computeOnsetScore(normPunchFlux, punchFluxHistory, historyFilled, 1.50f, 0.035f)
+        val snareScore = computeOnsetScore(normSnareFlux, snareFluxHistory, historyFilled, 1.75f, 0.030f)
+
+        val combinedOnset = maxOf(subScore * 1.15f, punchScore * 1.10f, snareScore * 0.85f)
+        val now = System.nanoTime()
+
+        if (combinedOnset > 0f && (now - lastBeatTimeNs) >= minBeatIntervalNs) {
+            lastBeatTimeNs = now
+            // Scale beat pulse intensity dynamically by how strong the transient was
+            beat = (0.72f + combinedOnset * 0.45f).coerceIn(0.72f, 1.0f)
         } else {
-            beat *= 0.84f
+            // Crisp exponential decay (~110ms half-life) so rapid double-kicks stay distinct
+            beat *= 0.80f
+        }
+    }
+
+    private fun computeOnsetScore(
+        current: Float,
+        history: FloatArray,
+        count: Int,
+        stdMultiplier: Float,
+        noiseFloor: Float
+    ): Float {
+        if (count < 6 || current < noiseFloor) return 0f
+
+        var sum = 0f
+        for (i in 0 until count) sum += history[i]
+        val mean = sum / count
+
+        var varianceSum = 0f
+        for (i in 0 until count) {
+            val diff = history[i] - mean
+            varianceSum += diff * diff
+        }
+        val stdDev = sqrt(varianceSum / count)
+        val threshold = maxOf(mean + stdMultiplier * stdDev, noiseFloor)
+
+        return if (current > threshold) {
+            ((current - threshold) / (threshold + 0.05f)).coerceAtLeast(0.05f)
+        } else {
+            0f
         }
     }
 

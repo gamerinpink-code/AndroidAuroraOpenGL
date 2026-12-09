@@ -36,7 +36,9 @@ class MainActivity : AppCompatActivity() {
     private var presetIdx = 0
     private var paletteIdx = 0
     private var gainValue = 1.2f
-    private var nowPlayingEnabled = true
+
+    // Gain steps cycled with the OK / Center button
+    private val gainSteps = floatArrayOf(0.6f, 1.0f, 1.4f, 2.0f, 2.8f, 3.6f)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,8 +49,7 @@ class MainActivity : AppCompatActivity() {
 
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
         paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
-        gainValue = prefs.getFloat("audio_gain", 1.2f).coerceIn(0.2f, 4.0f)
-        nowPlayingEnabled = prefs.getBoolean("now_playing_enabled", true)
+        gainValue = prefs.getFloat("audio_gain", 1.4f).coerceIn(0.2f, 4.0f)
         audioEngine.gain = gainValue
 
         hudLabel = TextView(this).apply {
@@ -105,11 +106,11 @@ class MainActivity : AppCompatActivity() {
         }
         NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
 
-        ensureAudioPermission()
+        ensurePermissions()
     }
 
     private fun showNowPlayingBanner(track: TrackInfo) {
-        if (!nowPlayingEnabled || !::nowPlayingOverlay.isInitialized) return
+        if (!::nowPlayingOverlay.isInitialized) return
         val subtitle = if (track.artist.isNotBlank()) "\n${track.artist}" else ""
         nowPlayingOverlay.text = "♪  ${track.title}$subtitle"
         nowPlayingOverlay.animate().cancel()
@@ -123,39 +124,7 @@ class MainActivity : AppCompatActivity() {
         return enabledListeners.contains(cn)
     }
 
-    private fun toggleNowPlayingOption() {
-        if (!isNotificationAccessGranted()) {
-            nowPlayingEnabled = true
-            prefs.edit().putBoolean("now_playing_enabled", true).apply()
-            hudLabel.text = "Grant 'Notification Access' for AuroraVisualiser to read active media tracks..."
-            hudLabel.animate().cancel()
-            hudLabel.alpha = 1f
-            try {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            } catch (_: Exception) {
-            }
-            return
-        }
-
-        nowPlayingEnabled = !nowPlayingEnabled
-        prefs.edit().putBoolean("now_playing_enabled", nowPlayingEnabled).apply()
-        if (nowPlayingEnabled) {
-            NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
-        } else {
-            nowPlayingOverlay.animate().cancel()
-            nowPlayingOverlay.alpha = 0f
-        }
-        applySelection(showBanner = true)
-    }
-
-    private fun adjustGain(delta: Float) {
-        gainValue = (gainValue + delta).coerceIn(0.2f, 4.0f)
-        audioEngine.gain = gainValue
-        prefs.edit().putFloat("audio_gain", gainValue).apply()
-        applySelection(showBanner = true)
-    }
-
-    private fun ensureAudioPermission() {
+    private fun ensurePermissions() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             == PackageManager.PERMISSION_GRANTED
         ) {
@@ -163,6 +132,23 @@ class MainActivity : AppCompatActivity() {
         } else {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
+
+        // Prompt once on startup if Notification Access isn't enabled yet so track changes pop up automatically
+        if (!isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)) {
+            prefs.edit().putBoolean("prompted_notif_access", true).apply()
+            try {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun cycleGain() {
+        val nextStep = gainSteps.firstOrNull { it > gainValue + 0.05f } ?: gainSteps.first()
+        gainValue = nextStep
+        audioEngine.gain = gainValue
+        prefs.edit().putFloat("audio_gain", gainValue).apply()
+        applySelection(showBanner = true)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -198,24 +184,9 @@ class MainActivity : AppCompatActivity() {
                 applySelection(showBanner = true)
                 return true
             }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
-            KeyEvent.KEYCODE_CHANNEL_UP,
-            KeyEvent.KEYCODE_PLUS,
-            KeyEvent.KEYCODE_NUMPAD_ADD -> {
-                adjustGain(+0.2f)
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_REWIND,
-            KeyEvent.KEYCODE_CHANNEL_DOWN,
-            KeyEvent.KEYCODE_MINUS,
-            KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> {
-                adjustGain(-0.2f)
-                return true
-            }
             KeyEvent.KEYCODE_DPAD_CENTER,
-            KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_MENU -> {
-                toggleNowPlayingOption()
+            KeyEvent.KEYCODE_ENTER -> {
+                cycleGain()
                 return true
             }
         }
@@ -231,14 +202,13 @@ class MainActivity : AppCompatActivity() {
             val pName = Presets.ALL[presetIdx].name
             val cName = Presets.PALETTES[paletteIdx].name
             val gainStr = String.format(Locale.US, "%.1fx", gainValue)
-            val trackStatus = if (!isNotificationAccessGranted()) "Setup" else if (nowPlayingEnabled) "ON" else "OFF"
 
             hudLabel.text =
-                "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr  •  Track Info: $trackStatus\n" +
-                "◀ ▶ Preset   ▲ ▼ Color   CH+/CH- (FF/RW) Gain   OK Toggle Track Info"
+                "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr\n" +
+                "◀ ▶ Preset   ▲ ▼ Color   OK Cycle Gain"
             hudLabel.animate().cancel()
             hudLabel.alpha = 1f
-            hudLabel.animate().alpha(0f).setStartDelay(3200).setDuration(500).start()
+            hudLabel.animate().alpha(0f).setStartDelay(2800).setDuration(500).start()
         }
     }
 

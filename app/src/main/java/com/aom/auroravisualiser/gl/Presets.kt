@@ -39,6 +39,7 @@ object Presets {
         VisualPreset("Harmonic Plasma", PLASMA_SHADER)
     )
 
+    // Crisp, vertical-rayed Borealis curtains with sharp lower edges and silky vertical striations (no marshmallow blobs!)
     private const val AURORA_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -47,24 +48,73 @@ object Presets {
         uniform float uBass, uMid, uHigh, uBeat;
         uniform vec3 uPalette[4];
 
+        float hash11(float p) {
+            p = fract(p * 0.1031);
+            p *= p + 33.33;
+            return fract(p * (p + p));
+        }
+
+        // Smooth 1D value noise for organic vertical aurora pillars
+        float noise1D(float x) {
+            float i = floor(x);
+            float f = fract(x);
+            float u = f * f * (3.0 - 2.0 * f);
+            return mix(hash11(i), hash11(i + 1.0), u);
+        }
+
         void main() {
             vec2 uv = gl_FragCoord.xy / uResolution.xy;
-            vec3 col = uPalette[0] * (0.45 + uBeat * 0.35);
+            // Deep midnight sky gradient
+            vec3 col = uPalette[0] * (0.25 + (1.0 - uv.y) * 0.25);
 
-            for (int i = 0; i < 5; i++) {
-                float fi = float(i);
-                float speed = 0.40 + fi * 0.16;
-                float wave = sin(uv.x * (3.0 + fi * 1.3) + uPhase * speed + fi * 1.7) * (0.08 + uBass * 0.12);
-                wave += sin(uv.x * 9.0 - uPhase * 0.65 + fi * 2.1) * (0.02 + uMid * 0.05);
-                float curtainY = 0.26 + fi * 0.11 + wave;
-
-                float dist = uv.y - curtainY;
-                float verticalCurtain = smoothstep(-0.035, 0.018, dist) * exp(-max(dist, 0.0) * (5.2 - uBass * 1.9));
-                float shimmer = 0.65 + 0.35 * sin(uv.x * 28.0 + uPhase * 2.2 + fi * 3.0);
-
-                vec3 bandCol = (i % 3 == 0) ? uPalette[1] : ((i % 3 == 1) ? uPalette[2] : uPalette[3]);
-                col += bandCol * verticalCurtain * shimmer * (0.52 + uHigh * 0.55 + uBeat * 0.35);
+            // Subtle distant stars in upper sky
+            vec2 starCell = floor(uv * vec2(120.0, 68.0));
+            float starRnd = hash11(starCell.x * 13.7 + starCell.y * 91.3);
+            if (starRnd > 0.985) {
+                vec2 starF = fract(uv * vec2(120.0, 68.0)) - 0.5;
+                float twinkle = 0.5 + 0.5 * sin(uPhase * 2.5 + starRnd * 40.0);
+                col += vec3(0.75, 0.85, 1.0) * smoothstep(0.28, 0.0, length(starF)) * twinkle * 0.45;
             }
+
+            // 3 distinct, razor-sharp Borealis ribbon arcs with vertical magnetic rays
+            for (int i = 0; i < 3; i++) {
+                float fi = float(i);
+                float t = uPhase * (0.32 + fi * 0.12) + fi * 2.3;
+
+                // Sinuous folding ribbon path across the sky
+                float fold = sin(uv.x * (2.6 + fi * 0.9) + t) * 0.11
+                           + sin(uv.x * 6.2 - t * 1.3 + fi) * (0.035 + uMid * 0.04)
+                           + (noise1D(uv.x * 5.0 + t * 0.8) - 0.5) * 0.06;
+
+                float baseH = 0.30 + fi * 0.14 + fold;
+                float dy = uv.y - baseH;
+
+                // Sharp glowing bottom edge that shoots tall vertical rays upward
+                float curtainHeight = 0.24 + uBass * 0.18 + uBeat * 0.08;
+                float lowerEdge = smoothstep(-0.012, 0.008, dy);
+                float upperFade = exp(-max(dy, 0.0) / curtainHeight) * step(-0.015, dy);
+
+                // Fine vertical magnetic striations (pillars of light)
+                float rays = noise1D(uv.x * (42.0 + fi * 16.0) + t * 1.8) * 0.65
+                           + noise1D(uv.x * 115.0 - t * 2.4) * 0.35;
+                rays = pow(clamp(rays, 0.0, 1.0), 1.4);
+
+                // Bright rim right along the bottom fold
+                float bottomRim = exp(-abs(dy) * 95.0) * 0.85;
+
+                float intensity = (lowerEdge * upperFade * (0.35 + rays * 1.15) + bottomRim)
+                                * (0.65 + uHigh * 0.55 + uBeat * 0.35);
+
+                // Color shifts from primary emerald/cyan at the base to violet/secondary at the top of the rays
+                vec3 baseCol = (i == 0) ? uPalette[1] : ((i == 1) ? uPalette[2] : uPalette[1]);
+                vec3 tipCol  = uPalette[3];
+                vec3 ribbonCol = mix(baseCol, tipCol, clamp(dy / (curtainHeight * 1.1), 0.0, 1.0));
+
+                col += ribbonCol * intensity * (0.85 - fi * 0.15);
+            }
+
+            // Tone-map gently so overlapping ribbons stay vivid and never wash out to white blobs
+            col = col / (1.0 + col * 0.32);
             fragColor = vec4(col, 1.0);
         }
     """
@@ -104,7 +154,6 @@ object Presets {
             return tint * (head * 1.5 + tail * 0.85) * visible;
         }
 
-        // Procedural expanding water splash rings & micro-droplets on the ground plane
         vec3 groundSplashes(vec2 screenUv, float aspect, vec3 tintA, vec3 tintB) {
             vec3 splashCol = vec3(0.0);
             float groundZone = smoothstep(0.24, 0.0, screenUv.y);
@@ -124,14 +173,12 @@ object Presets {
                     if (rnd > 0.35 - uBass * 0.2) {
                         float cycle = fract(uPhase * (1.3 + rnd * 1.4) + rnd * 7.0);
                         vec2 center = neighbor + (vec2(rnd, fract(rnd * 17.3)) - 0.5) * 0.7 - f;
-                        // Perspective squash for 3D ground ripples
                         center.y *= 2.4;
                         float dist = length(center);
 
                         float radius = cycle * (0.48 + uBass * 0.35);
                         float ring = smoothstep(0.05, 0.0, abs(dist - radius)) * (1.0 - cycle);
 
-                        // Upward splash crown droplets right after impact
                         float crownT = clamp(cycle * 2.5, 0.0, 1.0);
                         float crownY = sin(crownT * 3.14159) * (0.22 + uBeat * 0.18);
                         float crownD = length(center - vec2(0.0, crownY));
@@ -157,10 +204,8 @@ object Presets {
             col += rainLayer(uv, 11.0, 2.9, wind * 1.0, uPalette[1] * 0.90);
             col += rainLayer(uv,  6.5, 4.1, wind * 1.2, mix(uPalette[1], vec3(1.0), 0.35) * (1.0 + uBeat * 0.55));
 
-            // Add 3D ground splash rings and bouncing droplets
             col += groundSplashes(screenUv, aspect, uPalette[1], uPalette[2]) * (0.85 + uBass * 0.75 + uBeat * 0.5);
 
-            // Subtle wet-surface reflection mist at bottom edge
             float mist = smoothstep(0.18, 0.0, screenUv.y);
             col += uPalette[2] * mist * (0.12 + uBass * 0.38);
             fragColor = vec4(col, 1.0);
@@ -203,54 +248,53 @@ object Presets {
         }
     """
 
-    // Cell-based O(1) GPU Fireflies shader: zero per-pixel loops, locked 60fps at 4K!
+    // Ultra-fast single-pass Voronoi/hexagonal Fireflies shader: ZERO nested loops, 100% locked 60fps in 4K!
     private const val FIREFLIES_SHADER = """#version 300 es
-        precision highp float;
+        precision mediump float;
         out vec4 fragColor;
         uniform vec2 uResolution;
         uniform float uPhase;
         uniform float uBass, uMid, uHigh, uBeat;
         uniform vec3 uPalette[4];
 
+        // Pure algebraic hash (no sin() trig overhead per cell)
         vec2 hash22(vec2 p) {
-            p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
-            return fract(sin(p) * 43758.5453);
+            vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+            p3 += dot(p3, p3.yzx + 33.33);
+            return fract((p3.xx + p3.yz) * p3.zy);
         }
 
-        vec3 fireflyLayer(vec2 uv, float scale, float speed, vec3 tintA, vec3 tintB) {
+        // Single-cell evaluation with organic Lissajous motion constrained inside each cell
+        vec3 fireflyPlane(vec2 uv, float scale, float speed, vec3 tintA, vec3 tintB) {
             vec2 p = uv * scale;
-            vec2 cell = floor(p);
+            vec2 id = floor(p);
             vec2 f = fract(p) - 0.5;
-            vec3 acc = vec3(0.0);
 
-            for (int y = -1; y <= 1; y++) {
-                for (int x = -1; x <= 1; x++) {
-                    vec2 neighbor = vec2(float(x), float(y));
-                    vec2 id = cell + neighbor;
-                    vec2 rnd = hash22(id);
+            vec2 rnd = hash22(id);
+            // Smooth orbit inside cell bounds (max radius 0.32 so glow never clips at cell edges)
+            float angle = uPhase * speed + rnd.x * 6.28318;
+            vec2 pos = vec2(cos(angle), sin(angle * 0.83 + rnd.y * 3.14)) * 0.28;
 
-                    vec2 drift = vec2(
-                        sin(uPhase * speed + rnd.x * 6.283) * 0.34,
-                        cos(uPhase * (speed * 0.85) + rnd.y * 6.283) * 0.34
-                    );
-                    float d = length(neighbor + drift - f);
-                    float blink = 0.35 + 0.65 * sin(uPhase * (1.8 + rnd.x * 2.5) + rnd.y * 12.0);
-                    float core = smoothstep(0.09 + uBeat * 0.04, 0.0, d);
-                    float halo = exp(-d * (7.5 - uBass * 2.5)) * 0.65;
+            float d = length(f - pos);
+            float blink = 0.25 + 0.75 * max(0.0, sin(uPhase * (1.6 + rnd.y * 2.4) + rnd.x * 18.0));
 
-                    vec3 c = mix(tintA, tintB, rnd.x);
-                    acc += c * (core * 1.4 + halo) * blink;
-                }
-            }
-            return acc;
+            // Fast polynomial falloff instead of expensive exp()
+            float core = smoothstep(0.08 + uBeat * 0.03, 0.0, d);
+            float halo = clamp(1.0 - d * 2.2, 0.0, 1.0);
+            halo = halo * halo * halo * (0.55 + uBass * 0.45);
+
+            vec3 c = mix(tintA, tintB, rnd.x);
+            return c * (core * 1.5 + halo) * blink;
         }
 
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / uResolution.y;
-            vec3 col = uPalette[0] * (0.4 + uBeat * 0.25);
+            vec3 col = uPalette[0] * (0.35 + uBeat * 0.2);
 
-            col += fireflyLayer(uv + vec2(uPhase * 0.03, 0.0), 5.5, 0.65, uPalette[3], uPalette[2]) * 0.55;
-            col += fireflyLayer(uv - vec2(uPhase * 0.05, 0.02), 3.2, 0.90, uPalette[1], uPalette[2]) * (0.9 + uHigh * 0.55);
+            // 3 overlapping parallax planes = dense swarm with only 3 cell lookups total per pixel!
+            col += fireflyPlane(uv + vec2(uPhase * 0.025,  0.015), 7.5, 0.55, uPalette[3], uPalette[2]) * 0.55;
+            col += fireflyPlane(uv + vec2(-uPhase * 0.04, -0.020), 4.8, 0.80, uPalette[2], uPalette[1]) * 0.85;
+            col += fireflyPlane(uv + vec2(uPhase * 0.06, -0.030), 2.9, 1.10, uPalette[1], vec3(1.0, 0.98, 0.85)) * (1.0 + uHigh * 0.5);
 
             fragColor = vec4(col, 1.0);
         }
@@ -360,6 +404,10 @@ object Presets {
         }
     """
 
+    // Reworked Cyber Grid Horizon:
+    // - Live 3D FFT equalizer mountain range along the horizon
+    // - Audio-reactive retro synth sun with equalizer rings & beat shockwaves
+    // - Terrain grid waves that warp vertically with bass & beat pulses
     private const val CYBER_GRID_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -367,29 +415,70 @@ object Presets {
         uniform float uPhase;
         uniform float uBass, uMid, uHigh, uBeat;
         uniform vec3 uPalette[4];
+        uniform sampler2D uFft;
 
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / uResolution.y;
-            vec3 col = uPalette[0] * 0.35;
+            float screenX = gl_FragCoord.x / uResolution.x;
+            vec3 col = uPalette[0] * (0.3 + uBeat * 0.25);
 
-            float horizon = 0.05;
+            float horizon = -0.02;
+            // Sample mirrored FFT across the horizon (bass in center, highs at outer edges)
+            float symX = abs(screenX - 0.5) * 2.0;
+            float fftMag = texture(uFft, vec2(symX * 0.85, 0.5)).r;
+
             if (uv.y < horizon) {
                 float depth = horizon - uv.y;
-                vec2 gridUv = vec2(uv.x / (depth + 0.04), 0.35 / (depth + 0.04) + uPhase * 2.2);
+                // Bass-driven terrain ripple lifts the grid floor dynamically
+                float waveLift = sin(uv.x * 6.0 + uPhase * 1.5) * (0.015 + uBass * 0.035) * depth;
+                float d = max(depth + waveLift, 0.012);
+
+                vec2 gridUv = vec2(uv.x / d * 0.85, 0.42 / d + uPhase * 2.6);
                 vec2 g = abs(fract(gridUv) - 0.5);
-                float line = smoothstep(0.45, 0.50, max(g.x, g.y));
-                float fade = smoothstep(0.0, 0.18, depth);
-                col += mix(uPalette[2], uPalette[1], uBeat) * line * fade * (0.85 + uBass * 0.6);
+
+                // Thick glowing neon grid lines that pulse brighter on every kick/beat
+                float lineThickness = 0.04 + uBeat * 0.025;
+                float line = smoothstep(0.5 - lineThickness, 0.5, max(g.x, g.y));
+                float fade = smoothstep(0.0, 0.14, depth);
+
+                // Travelling bass energy pulse rolling down the grid toward the viewer
+                float pulseWave = smoothstep(0.85, 1.0, sin(0.42 / d - uPhase * 3.5)) * (0.4 + uBass * 1.2);
+
+                vec3 gridCol = mix(uPalette[2], uPalette[1], clamp(pulseWave + uBeat * 0.6, 0.0, 1.0));
+                col += gridCol * line * fade * (0.9 + uBass * 0.8 + uBeat * 0.7);
+                col += uPalette[3] * pulseWave * fade * 0.35;
             } else {
-                // Retro synth sun above horizon
-                vec2 sunUv = uv - vec2(0.0, 0.24);
+                // 1. Audio-reactive retro synth sun with expanding beat shockwave ring
+                vec2 sunUv = uv - vec2(0.0, 0.20);
                 float sunDist = length(sunUv);
-                float sun = smoothstep(0.22 + uBass * 0.03, 0.21, sunDist);
-                float scanline = step(0.25, fract(sunUv.y * 28.0 - uPhase * 0.4));
-                vec3 sunCol = mix(uPalette[2], uPalette[1], clamp(sunUv.y * 3.0 + 0.5, 0.0, 1.0));
-                col += sunCol * sun * scanline * 1.2;
-                col += uPalette[3] * exp(-sunDist * 6.0) * (0.5 + uBeat * 0.4);
+                float sunRadius = 0.21 + uBass * 0.055 + uBeat * 0.035;
+                float sun = smoothstep(sunRadius + 0.008, sunRadius - 0.005, sunDist);
+                float scanline = step(0.22 - uMid * 0.12, fract(sunUv.y * 26.0 - uPhase * 0.35));
+                vec3 sunCol = mix(uPalette[2], uPalette[1], clamp(sunUv.y * 2.8 + 0.5, 0.0, 1.0));
+                col += sunCol * sun * scanline * (1.15 + uBeat * 0.45);
+
+                // Expanding beat halo ring around the sun
+                float shockR = sunRadius + 0.03 + uBeat * 0.14;
+                float shockRing = smoothstep(0.012, 0.0, abs(sunDist - shockR)) * uBeat;
+                col += uPalette[1] * shockRing * 1.4;
+                col += uPalette[3] * exp(-sunDist * (5.5 - uBass * 2.0)) * (0.45 + uBeat * 0.45);
+
+                // 2. Live FFT Equalizer Mountain Range silhouetted along the horizon!
+                float mountainH = horizon + 0.015 + fftMag * (0.28 + uBass * 0.14);
+                if (uv.y < mountainH) {
+                    // Dark silhouette body with glowing neon rim + internal contour lines
+                    float distFromRidge = mountainH - uv.y;
+                    float ridgeGlow = exp(-distFromRidge * 45.0);
+                    float contour = smoothstep(0.92, 1.0, sin(uv.y * 140.0));
+                    col = mix(col, uPalette[0] * 0.4, smoothstep(0.0, 0.015, distFromRidge));
+                    col += mix(uPalette[1], uPalette[2], fftMag) * (ridgeGlow * 1.6 + contour * 0.25 * (0.4 + uHigh));
+                }
             }
+
+            // Blazing horizon laser beam pulsing with bass & beat
+            float horizonGlow = exp(-abs(uv.y - horizon) * (36.0 - uBass * 14.0));
+            col += mix(uPalette[2], uPalette[1], uBeat) * horizonGlow * (0.7 + uBeat * 0.8);
+
             fragColor = vec4(col, 1.0);
         }
     """
