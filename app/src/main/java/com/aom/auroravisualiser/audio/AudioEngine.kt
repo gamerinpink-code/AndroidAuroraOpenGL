@@ -12,8 +12,13 @@ class AudioEngine {
     @Volatile var high = 0f
     @Volatile var beat = 0f
 
+    // Adjustable gain multiplier (0.25x to 4.0x)
+    @Volatile var gain = 1.2f
+
     // 256-byte unsigned waveform (0..255, 128 = center) uploaded to OpenGL 1D texture
     val waveformBuffer = ByteArray(256) { 128.toByte() }
+    // 256-byte unsigned FFT spectrum uploaded to OpenGL 1D texture for radial/spectrum shaders
+    val fftBuffer = ByteArray(256) { 0.toByte() }
 
     private var rollingBassAvg = 0.05f
     private var synthPhase = 0f
@@ -37,7 +42,6 @@ class AudioEngine {
             }
             visualizer = vis
         } catch (_: Exception) {
-            // Fallback idle animation continues seamlessly if audio session 0 is blocked
         }
     }
 
@@ -62,7 +66,7 @@ class AudioEngine {
         for (i in 1 until n) {
             val re = fft[2 * i].toFloat()
             val im = fft[2 * i + 1].toFloat()
-            val mag = hypot(re, im) / 128f
+            val mag = (hypot(re, im) / 128f) * gain
             when {
                 i <= 6 -> bassSum += mag
                 i <= 36 -> midSum += mag
@@ -70,18 +74,28 @@ class AudioEngine {
             }
         }
 
-        val rawBass = (bassSum / 6f).coerceIn(0f, 1.5f)
-        val rawMid = (midSum / 30f).coerceIn(0f, 1.5f)
-        val rawHigh = (highSum / 104f).coerceIn(0f, 1.5f)
+        // Fill 256-bin logarithmic FFT texture buffer
+        for (bin in 0 until 256) {
+            val norm = bin / 255f
+            val idx = (1 + (norm.pow(1.6f) * (n - 2)).toInt()).coerceIn(1, n - 1)
+            val re = fft[2 * idx].toFloat()
+            val im = fft[2 * idx + 1].toFloat()
+            val mag = (hypot(re, im) / 110f) * gain
+            val prev = (fftBuffer[bin].toInt() and 0xFF) / 255f
+            val smoothed = if (mag > prev) prev * 0.3f + mag * 0.7f else prev * 0.82f + mag * 0.18f
+            fftBuffer[bin] = (smoothed.coerceIn(0f, 1f) * 255f).toInt().toByte()
+        }
 
-        // Fast attack, smooth exponential decay
+        val rawBass = (bassSum / 6f).coerceIn(0f, 1.8f)
+        val rawMid = (midSum / 30f).coerceIn(0f, 1.8f)
+        val rawHigh = (highSum / 104f).coerceIn(0f, 1.8f)
+
         bass = if (rawBass > bass) bass * 0.35f + rawBass * 0.65f else bass * 0.86f + rawBass * 0.14f
         mid = if (rawMid > mid) mid * 0.40f + rawMid * 0.60f else mid * 0.88f + rawMid * 0.12f
         high = if (rawHigh > high) high * 0.35f + rawHigh * 0.65f else high * 0.85f + rawHigh * 0.15f
 
-        // Transient onset beat detector
         rollingBassAvg = rollingBassAvg * 0.94f + rawBass * 0.06f
-        if (rawBass > rollingBassAvg * 1.32f && rawBass > 0.12f) {
+        if (rawBass > rollingBassAvg * 1.30f && rawBass > 0.10f) {
             beat = 1.0f
         } else {
             beat *= 0.84f
@@ -89,7 +103,6 @@ class AudioEngine {
     }
 
     private fun processWaveform(raw: ByteArray) {
-        // Measure deviation from unsigned 128 (silence)
         var variance = 0f
         val step = (raw.size / 256).coerceAtLeast(1)
         for (i in 0 until 256) {
@@ -99,18 +112,17 @@ class AudioEngine {
         variance /= 256f
 
         if (variance > 1.8f) {
-            // Live PCM audio is active
             for (i in 0 until 256) {
-                waveformBuffer[i] = raw[(i * step).coerceAtMost(raw.lastIndex)]
+                val rawSample = ((raw[(i * step).coerceAtMost(raw.lastIndex)].toInt() and 0xFF) - 128) * gain
+                waveformBuffer[i] = (128 + rawSample.toInt()).coerceIn(0, 255).toByte()
             }
         } else {
-            // Harmonic synthesis fallback when HDMI passthrough mutes raw PCM
             val now = System.nanoTime()
             val dt = ((now - lastUpdateNs) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
             lastUpdateNs = now
             synthPhase += dt * (4.5f + bass * 10f)
 
-            val amp = (0.14f + bass * 0.55f + beat * 0.25f).coerceIn(0.1f, 0.92f)
+            val amp = (0.14f + bass * 0.55f + beat * 0.25f).coerceIn(0.1f, 0.94f)
             for (i in 0 until 256) {
                 val t = i / 255f
                 val envelope = sin(t * PI).toFloat()

@@ -19,7 +19,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         .apply { position(0) }
 
     private val waveformByteBuf: ByteBuffer = ByteBuffer.allocateDirect(256)
+    private val fftByteBuf: ByteBuffer = ByteBuffer.allocateDirect(256)
     private var waveformTextureId = 0
+    private var fftTextureId = 0
     private val programs = IntArray(Presets.ALL.size)
 
     @Volatile var activePresetIndex = 0
@@ -37,17 +39,24 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             programs[idx] = ShaderCompiler.buildProgram(Presets.VERTEX_SHADER, preset.fragmentShader)
         }
 
-        val texIds = IntArray(1)
-        GLES30.glGenTextures(1, texIds, 0)
+        val texIds = IntArray(2)
+        GLES30.glGenTextures(2, texIds, 0)
         waveformTextureId = texIds[0]
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, waveformTextureId)
+        fftTextureId = texIds[1]
+
+        init1DTexture(waveformTextureId, waveformByteBuf)
+        init1DTexture(fftTextureId, fftByteBuf)
+    }
+
+    private fun init1DTexture(texId: Int, buffer: ByteBuffer) {
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexImage2D(
             GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R8, 256, 1, 0,
-            GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, waveformByteBuf
+            GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, buffer
         )
     }
 
@@ -75,6 +84,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         GLES30.glUseProgram(program)
 
+        // Upload waveform texture (unit 0)
         waveformByteBuf.position(0)
         waveformByteBuf.put(audioEngine.waveformBuffer)
         waveformByteBuf.position(0)
@@ -85,6 +95,18 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, waveformByteBuf
         )
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uWaveform"), 0)
+
+        // Upload FFT spectrum texture (unit 1)
+        fftByteBuf.position(0)
+        fftByteBuf.put(audioEngine.fftBuffer)
+        fftByteBuf.position(0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fftTextureId)
+        GLES30.glTexSubImage2D(
+            GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 1,
+            GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, fftByteBuf
+        )
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uFft"), 1)
 
         val palette = Presets.PALETTES[activePaletteIndex.coerceIn(0, Presets.PALETTES.lastIndex)].colors
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uResolution"), width, height)
