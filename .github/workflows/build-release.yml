@@ -44,27 +44,26 @@ jobs:
             -dname "CN=AoM, OU=Dev, O=AoM, L=Birkenhead, C=GB"
 
       - name: Build Signed Release APK
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK Artifact
         run: |
-          cp app/build/outputs/apk/release/app-release.apk AuroraVisualiser-TV-v2.0-GL.apk
+          cp app/build/outputs/apk/release/app-release.apk AuroraVisualiser-TV-v2.1-GL.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AuroraVisualiser-TV-v2.0-GL
-          path: AuroraVisualiser-TV-v2.0-GL.apk
+          name: AuroraVisualiser-TV-v2.1-GL
+          path: AuroraVisualiser-TV-v2.1-GL.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0-build-${{ github.run_number }}
-          name: AuroraVisualiser TV v2.0 (Build ${{ github.run_number }})
+          tag_name: v2.1.0-build-${{ github.run_number }}
+          name: AuroraVisualiser TV v2.1 (Build ${{ github.run_number }})
           body: |
             Automated OpenGL ES 3.0 release build for Android TV.
-            - Hardware-accelerated 60fps 4K GLSL shaders
-            - Fixed Oscilloscope with live PCM + harmonic synthesis fallback
-            - Upgraded 4-layer 3D Parallax Rain, Aurora Borealis, Fireflies & Plasma presets
-            - 12 color palettes + per-preset memory
-          files: AuroraVisualiser-TV-v2.0-GL.apk
+            - All 9 presets (Aurora, 3D Rain & Splashes, Oscilloscope, Fireflies, Stardust, Spectrum, Solar Halo, Cyber Grid, Plasma)
+            - Adjustable audio gain (0.2x - 4.0x)
+            - Top-left 5-second Now Playing artist & song overlay
+          files: AuroraVisualiser-TV-v2.1-GL.apk

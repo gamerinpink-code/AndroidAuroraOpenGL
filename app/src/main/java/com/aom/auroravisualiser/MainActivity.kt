@@ -110,8 +110,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showNowPlayingBanner(track: TrackInfo) {
         if (!nowPlayingEnabled || !::nowPlayingOverlay.isInitialized) return
-        val subtitle = if (track.artist.isNotBlank()) "
-${track.artist}" else ""
+        val subtitle = if (track.artist.isNotBlank()) "\n${track.artist}" else ""
         nowPlayingOverlay.text = "♪  ${track.title}$subtitle"
         nowPlayingOverlay.animate().cancel()
         nowPlayingOverlay.alpha = 1f
@@ -235,8 +234,7 @@ ${track.artist}" else ""
             val trackStatus = if (!isNotificationAccessGranted()) "Setup" else if (nowPlayingEnabled) "ON" else "OFF"
 
             hudLabel.text =
-                "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr  •  Track Info: $trackStatus
-" +
+                "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr  •  Track Info: $trackStatus\n" +
                 "◀ ▶ Preset   ▲ ▼ Color   CH+/CH- (FF/RW) Gain   OK Toggle Track Info"
             hudLabel.animate().cancel()
             hudLabel.alpha = 1f
