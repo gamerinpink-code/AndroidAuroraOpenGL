@@ -111,9 +111,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showNowPlayingBanner(track: TrackInfo) {
         if (!::nowPlayingOverlay.isInitialized) return
-        val subtitle = if (track.artist.isNotBlank()) "
-${track.artist}" else ""
-        nowPlayingOverlay.text = "♪  ${track.title}$subtitle"
+        val subtitle = if (track.artist.isNotBlank()) "\n${track.artist}" else ""
+        nowPlayingOverlay.text = "\u266A  ${track.title}$subtitle"
         nowPlayingOverlay.animate().cancel()
         nowPlayingOverlay.alpha = 1f
         nowPlayingOverlay.animate().alpha(0f).setStartDelay(5000).setDuration(600).start()
@@ -204,9 +203,8 @@ ${track.artist}" else ""
             val gainStr = String.format(Locale.US, "%.1fx", gainValue)
 
             hudLabel.text =
-                "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr
-" +
-                "◀ ▶ Preset   ▲ ▼ Color   OK Cycle Gain"
+                "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr\n" +
+                "\u25C0 \u25B6 Preset   \u25B2 \u25BC Color   OK Cycle Gain"
             hudLabel.animate().cancel()
             hudLabel.alpha = 1f
             hudLabel.animate().alpha(0f).setStartDelay(2800).setDuration(500).start()
