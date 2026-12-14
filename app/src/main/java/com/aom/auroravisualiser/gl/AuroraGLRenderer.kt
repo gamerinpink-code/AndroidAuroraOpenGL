@@ -15,8 +15,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
     companion object {
         private const val FIREFLY_PRESET_INDEX = 3
-        private const val FIREFLY_COUNT = 160
-        private const val FIREFLY_TRAIL_STEPS = 7
+        private const val FIREFLY_COUNT = 150
+        private const val FIREFLY_TRAIL_STEPS = 8
         private const val TOTAL_FIREFLY_POINTS = FIREFLY_COUNT * FIREFLY_TRAIL_STEPS
         // Attributes per vertex: x, y, size, alpha, colorMix
         private const val FLOATS_PER_FIREFLY_VERTEX = 5
@@ -54,15 +54,15 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val x = Random.nextFloat() * 1.8f - 0.9f
         val y = Random.nextFloat() * 1.8f - 0.9f
         val angle = Random.nextFloat() * PI.toFloat() * 2f
-        val speed = 0.08f + Random.nextFloat() * 0.14f
+        val speed = 0.08f + Random.nextFloat() * 0.12f
         FireflyParticle(
             x = x,
             y = y,
             vx = cos(angle) * speed,
             vy = sin(angle) * speed,
             phase = Random.nextFloat() * PI.toFloat() * 2f,
-            blinkSpeed = 1.4f + Random.nextFloat() * 2.2f,
-            baseSize = 18f + Random.nextFloat() * 24f,
+            blinkSpeed = 1.3f + Random.nextFloat() * 2.0f,
+            baseSize = 16f + Random.nextFloat() * 22f,
             colorMix = Random.nextFloat(),
             freqBand = (idx * 240) / FIREFLY_COUNT
         ).apply {
@@ -89,6 +89,11 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var lastFrameNs = System.nanoTime()
     private var phase = 0f
     private var trailSampleAccum = 0f
+
+    // Smoothed tempo/BPM activity estimator for Fireflies speed & magical beat pulses
+    private var smoothedTempoEnergy = 0.25f
+    private var beatPulseRing = 0f
+    private var prevBeatLevel = 0f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
@@ -151,8 +156,23 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val high = audioEngine.high
         val beat = audioEngine.beat
 
-        // Keep phase bounded so long-running sessions never suffer floating-point precision loss
-        phase += dt * (1.0f + bass * 2.2f + beat * 1.1f)
+        // Smooth tempo/energy tracker (ramps up with fast beats/energy, glides down smoothly on slow parts)
+        val instantActivity = (bass * 0.45f + mid * 0.30f + high * 0.25f + beat * 0.55f).coerceIn(0f, 2.0f)
+        val tempoLerp = if (instantActivity > smoothedTempoEnergy) dt * 2.4f else dt * 0.85f
+        smoothedTempoEnergy += (instantActivity - smoothedTempoEnergy) * tempoLerp.coerceIn(0f, 1f)
+
+        // Trigger expanding magical beat pulse ring on new beat transients
+        if (beat > 0.65f && prevBeatLevel <= 0.65f) {
+            beatPulseRing = 0.01f
+        }
+        prevBeatLevel = beat
+        if (beatPulseRing > 0f) {
+            beatPulseRing += dt * (0.95f + smoothedTempoEnergy * 0.55f)
+            if (beatPulseRing > 1.25f) beatPulseRing = 0f
+        }
+
+        // Smooth, fluid phase progression (no jerky jumps)
+        phase += dt * (0.95f + smoothedTempoEnergy * 1.15f)
         if (phase > 6283.185f) {
             phase -= 6283.185f
         }
@@ -195,6 +215,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMid"), mid)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uHigh"), high)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBeat"), beat)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uPulseRing"), beatPulseRing)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(program, "uPalette"), 4, palette, 0)
 
         GLES30.glEnableVertexAttribArray(0)
@@ -219,24 +240,30 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.5f)
         val resolutionScale = (height / 1080f).coerceIn(0.6f, 2.2f)
 
+        // Tempo-adaptive trail sampling (faster trails during high-BPM sections, dreamy long trails when slow)
+        val trailStepInterval = (0.028f - smoothedTempoEnergy * 0.010f).coerceIn(0.012f, 0.032f)
         trailSampleAccum += dt
-        val shiftTrail = trailSampleAccum >= 0.022f
+        val shiftTrail = trailSampleAccum >= trailStepInterval
         if (shiftTrail) trailSampleAccum = 0f
+
+        val bpmSpeedMultiplier = 0.38f + smoothedTempoEnergy * 1.45f
 
         var outIdx = 0
         for (i in 0 until FIREFLY_COUNT) {
             val f = fireflies[i]
             val bandEnergy = (audioEngine.fftBuffer[f.freqBand].toInt() and 0xFF) / 255f
 
-            // Organic curl steering so fireflies swoop and dance fluidly without grid clipping
-            f.phase = (f.phase + dt * f.blinkSpeed) % (PI.toFloat() * 2f)
-            val turn = sin(f.phase * 1.3f + i * 0.37f) * 1.4f + cos(phase * 0.65f + i) * 0.9f
-            val angle = atan2(f.vy, f.vx) + turn * dt * (1.2f + mid * 2.4f)
-            val targetSpeed = 0.14f + bandEnergy * 0.42f + bass * 0.22f + beat * 0.18f
+            // Blink & dance speed scales directly with track tempo/energy
+            f.phase = (f.phase + dt * f.blinkSpeed * (0.65f + smoothedTempoEnergy * 1.1f)) % (PI.toFloat() * 2f)
+            val turn = sin(f.phase * 1.25f + i * 0.37f) * 1.35f + cos(phase * 0.55f + i) * 0.85f
+            val angle = atan2(f.vy, f.vx) + turn * dt * (0.85f + smoothedTempoEnergy * 1.9f)
+
+            // Distinct slow drift on calm sections vs energetic swooping on high-BPM tracks
+            val targetSpeed = (0.07f + bandEnergy * 0.28f + bass * 0.14f) * bpmSpeedMultiplier
 
             val targetVx = cos(angle) * targetSpeed
             val targetVy = sin(angle) * targetSpeed
-            val steerBlend = (dt * 4.5f).coerceIn(0f, 1f)
+            val steerBlend = (dt * (2.5f + smoothedTempoEnergy * 3.0f)).coerceIn(0f, 1f)
             f.vx += (targetVx - f.vx) * steerBlend
             f.vy += (targetVy - f.vy) * steerBlend
 
@@ -244,10 +271,10 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             f.y += f.vy * dt
 
             // Gentle boundary steering back into view
-            if (f.x < -0.92f) f.vx += 0.65f * dt
-            if (f.x > 0.92f) f.vx -= 0.65f * dt
-            if (f.y < -0.90f) f.vy += 0.65f * dt
-            if (f.y > 0.90f) f.vy -= 0.65f * dt
+            if (f.x < -0.92f) f.vx += 0.55f * dt
+            if (f.x > 0.92f) f.vx -= 0.55f * dt
+            if (f.y < -0.90f) f.vy += 0.55f * dt
+            if (f.y > 0.90f) f.vy -= 0.55f * dt
 
             if (shiftTrail) {
                 for (t in FIREFLY_TRAIL_STEPS - 1 downTo 1) {
@@ -258,17 +285,19 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             f.trailX[0] = f.x
             f.trailY[0] = f.y
 
-            val twinkle = 0.42f + 0.58f * ((sin(f.phase * 2.0f) + 1f) * 0.5f)
-            val energyBoost = (0.65f + bandEnergy * 0.95f + high * 0.35f + beat * 0.35f).coerceIn(0.4f, 1.85f)
-            val headSize = f.baseSize * resolutionScale * (0.80f + bandEnergy * 0.75f + beat * 0.35f)
-            val headAlpha = (twinkle * energyBoost).coerceIn(0.25f, 1.25f)
-            val dynamicMix = (f.colorMix + bandEnergy * 0.25f) % 1f
+            // Magical beat reaction: fireflies flare brightly and expand halos on every beat
+            val beatFlare = beat * (0.45f + 0.55f * ((sin(i * 1.7f) + 1f) * 0.5f))
+            val twinkle = 0.45f + 0.55f * ((sin(f.phase * 2.0f) + 1f) * 0.5f)
+            val energyBoost = (0.60f + bandEnergy * 0.85f + high * 0.30f + beatFlare * 0.65f).coerceIn(0.35f, 1.95f)
+            val headSize = f.baseSize * resolutionScale * (0.75f + bandEnergy * 0.60f + beatFlare * 0.65f)
+            val headAlpha = (twinkle * energyBoost).coerceIn(0.25f, 1.30f)
+            val dynamicMix = (f.colorMix + bandEnergy * 0.22f + beat * 0.15f) % 1f
 
             // Emit head + fading trail points into VBO
             for (t in 0 until FIREFLY_TRAIL_STEPS) {
                 val trailFrac = 1f - (t.toFloat() / FIREFLY_TRAIL_STEPS)
-                val sizeScale = if (t == 0) 1.0f else (0.28f + 0.48f * trailFrac)
-                val alphaScale = if (t == 0) 1.0f else (trailFrac * trailFrac * 0.42f)
+                val sizeScale = if (t == 0) 1.0f else (0.26f + 0.48f * trailFrac)
+                val alphaScale = if (t == 0) 1.0f else (trailFrac * trailFrac * 0.44f)
 
                 fireflyVertexArray[outIdx++] = f.trailX[t]
                 fireflyVertexArray[outIdx++] = f.trailY[t]
