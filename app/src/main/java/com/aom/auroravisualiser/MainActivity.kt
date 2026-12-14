@@ -35,7 +35,7 @@ class MainActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
     private var presetIdx = 0
     private var paletteIdx = 0
-    private var gainValue = 1.2f
+    private var gainValue = 1.0f
 
     // Gain steps cycled with the OK / Center button
     private val gainSteps = floatArrayOf(0.6f, 1.0f, 1.4f, 2.0f, 2.8f, 3.6f)
@@ -49,7 +49,7 @@ class MainActivity : AppCompatActivity() {
 
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
         paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
-        gainValue = prefs.getFloat("audio_gain", 1.4f).coerceIn(0.2f, 4.0f)
+        gainValue = prefs.getFloat("audio_gain", 1.0f).coerceIn(0.2f, 4.0f)
         audioEngine.gain = gainValue
 
         hudLabel = TextView(this).apply {
@@ -111,7 +111,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showNowPlayingBanner(track: TrackInfo) {
         if (!::nowPlayingOverlay.isInitialized) return
-        val subtitle = if (track.artist.isNotBlank()) "\n${track.artist}" else ""
+        val subtitle = if (track.artist.isNotBlank()) "
+${track.artist}" else ""
         nowPlayingOverlay.text = "♪  ${track.title}$subtitle"
         nowPlayingOverlay.animate().cancel()
         nowPlayingOverlay.alpha = 1f
@@ -133,7 +134,6 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
 
-        // Prompt once on startup if Notification Access isn't enabled yet so track changes pop up automatically
         if (!isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)) {
             prefs.edit().putBoolean("prompted_notif_access", true).apply()
             try {
@@ -204,7 +204,8 @@ class MainActivity : AppCompatActivity() {
             val gainStr = String.format(Locale.US, "%.1fx", gainValue)
 
             hudLabel.text =
-                "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr\n" +
+                "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr
+" +
                 "◀ ▶ Preset   ▲ ▼ Color   OK Cycle Gain"
             hudLabel.animate().cancel()
             hudLabel.alpha = 1f

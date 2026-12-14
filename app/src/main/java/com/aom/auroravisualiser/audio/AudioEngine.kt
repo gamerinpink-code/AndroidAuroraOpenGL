@@ -12,8 +12,8 @@ class AudioEngine {
     @Volatile var high = 0f
     @Volatile var beat = 0f
 
-    // Adjustable gain multiplier (0.25x to 4.0x)
-    @Volatile var gain = 1.4f
+    // Default gain set to 1.0x (adjustable from 0.25x to 4.0x)
+    @Volatile var gain = 1.0f
 
     // 256-byte unsigned waveform (0..255, 128 = center) uploaded to OpenGL 1D texture
     val waveformBuffer = ByteArray(256) { 128.toByte() }
@@ -156,10 +156,8 @@ class AudioEngine {
 
         if (combinedOnset > 0f && (now - lastBeatTimeNs) >= minBeatIntervalNs) {
             lastBeatTimeNs = now
-            // Scale beat pulse intensity dynamically by how strong the transient was
             beat = (0.72f + combinedOnset * 0.45f).coerceIn(0.72f, 1.0f)
         } else {
-            // Crisp exponential decay (~110ms half-life) so rapid double-kicks stay distinct
             beat *= 0.80f
         }
     }
@@ -201,25 +199,29 @@ class AudioEngine {
         }
         variance /= 256f
 
+        // Tamed gain curve (sqrt scaling above 1.0x) + smooth tanh soft-knee limiter so >1.0x never clips wildly
+        val waveGain = if (gain <= 1.0f) gain * 0.78f else 0.78f * sqrt(gain)
+
         if (variance > 1.8f) {
             for (i in 0 until 256) {
-                val rawSample = ((raw[(i * step).coerceAtMost(raw.lastIndex)].toInt() and 0xFF) - 128) * gain
-                waveformBuffer[i] = (128 + rawSample.toInt()).coerceIn(0, 255).toByte()
+                val normSample = (((raw[(i * step).coerceAtMost(raw.lastIndex)].toInt() and 0xFF) - 128) / 128f) * waveGain
+                val softLimited = tanh(normSample * 1.15f)
+                waveformBuffer[i] = (128f + softLimited * 116f).toInt().coerceIn(0, 255).toByte()
             }
         } else {
             val now = System.nanoTime()
             val dt = ((now - lastUpdateNs) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
             lastUpdateNs = now
-            synthPhase += dt * (4.5f + bass * 10f)
+            synthPhase = (synthPhase + dt * (4.0f + bass * 8f)) % (PI.toFloat() * 200f)
 
-            val amp = (0.14f + bass * 0.55f + beat * 0.25f).coerceIn(0.1f, 0.94f)
+            val amp = tanh((0.12f + bass * 0.38f + beat * 0.16f) * waveGain * 1.2f).coerceIn(0.08f, 0.88f)
             for (i in 0 until 256) {
                 val t = i / 255f
                 val envelope = sin(t * PI).toFloat()
                 val wave = sin(t * 12.566f + synthPhase) * 0.60f +
                     sin(t * 25.132f - synthPhase * 1.7f) * (0.25f + mid * 0.3f) +
                     sin(t * 50.265f + synthPhase * 2.9f) * (0.15f + high * 0.35f)
-                val byteVal = (128f + wave * envelope * amp * 115f).toInt().coerceIn(0, 255)
+                val byteVal = (128f + wave * envelope * amp * 114f).toInt().coerceIn(0, 255)
                 waveformBuffer[i] = byteVal.toByte()
             }
         }

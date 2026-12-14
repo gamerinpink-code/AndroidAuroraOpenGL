@@ -8,8 +8,19 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.*
+import kotlin.random.Random
 
 class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Renderer {
+
+    companion object {
+        private const val FIREFLY_PRESET_INDEX = 3
+        private const val FIREFLY_COUNT = 160
+        private const val FIREFLY_TRAIL_STEPS = 7
+        private const val TOTAL_FIREFLY_POINTS = FIREFLY_COUNT * FIREFLY_TRAIL_STEPS
+        // Attributes per vertex: x, y, size, alpha, colorMix
+        private const val FLOATS_PER_FIREFLY_VERTEX = 5
+    }
 
     private val quadVertices: FloatBuffer = ByteBuffer
         .allocateDirect(8 * 4)
@@ -18,11 +29,57 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         .put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
         .apply { position(0) }
 
+    // Pre-allocated zero-GC particle buffer for Fireflies Meadow
+    private val fireflyVertexArray = FloatArray(TOTAL_FIREFLY_POINTS * FLOATS_PER_FIREFLY_VERTEX)
+    private val fireflyVertexBuffer: FloatBuffer = ByteBuffer
+        .allocateDirect(fireflyVertexArray.size * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+
+    private class FireflyParticle(
+        var x: Float = 0f,
+        var y: Float = 0f,
+        var vx: Float = 0f,
+        var vy: Float = 0f,
+        var phase: Float = 0f,
+        var blinkSpeed: Float = 1f,
+        var baseSize: Float = 18f,
+        var colorMix: Float = 0f,
+        var freqBand: Int = 0,
+        val trailX: FloatArray = FloatArray(FIREFLY_TRAIL_STEPS),
+        val trailY: FloatArray = FloatArray(FIREFLY_TRAIL_STEPS)
+    )
+
+    private val fireflies = Array(FIREFLY_COUNT) { idx ->
+        val x = Random.nextFloat() * 1.8f - 0.9f
+        val y = Random.nextFloat() * 1.8f - 0.9f
+        val angle = Random.nextFloat() * PI.toFloat() * 2f
+        val speed = 0.08f + Random.nextFloat() * 0.14f
+        FireflyParticle(
+            x = x,
+            y = y,
+            vx = cos(angle) * speed,
+            vy = sin(angle) * speed,
+            phase = Random.nextFloat() * PI.toFloat() * 2f,
+            blinkSpeed = 1.4f + Random.nextFloat() * 2.2f,
+            baseSize = 18f + Random.nextFloat() * 24f,
+            colorMix = Random.nextFloat(),
+            freqBand = (idx * 240) / FIREFLY_COUNT
+        ).apply {
+            for (t in 0 until FIREFLY_TRAIL_STEPS) {
+                trailX[t] = x
+                trailY[t] = y
+            }
+        }
+    }
+
     private val waveformByteBuf: ByteBuffer = ByteBuffer.allocateDirect(256)
     private val fftByteBuf: ByteBuffer = ByteBuffer.allocateDirect(256)
     private var waveformTextureId = 0
     private var fftTextureId = 0
     private val programs = IntArray(Presets.ALL.size)
+    private var fireflyParticleProgram = 0
+    private var fireflyVboId = 0
 
     @Volatile var activePresetIndex = 0
     @Volatile var activePaletteIndex = 0
@@ -31,6 +88,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var height = 1080f
     private var lastFrameNs = System.nanoTime()
     private var phase = 0f
+    private var trailSampleAccum = 0f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
@@ -38,6 +96,23 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         Presets.ALL.forEachIndexed { idx, preset ->
             programs[idx] = ShaderCompiler.buildProgram(Presets.VERTEX_SHADER, preset.fragmentShader)
         }
+
+        fireflyParticleProgram = ShaderCompiler.buildProgram(
+            Presets.FIREFLY_VERTEX_SHADER,
+            Presets.FIREFLY_FRAGMENT_SHADER
+        )
+
+        val vboIds = IntArray(1)
+        GLES30.glGenBuffers(1, vboIds, 0)
+        fireflyVboId = vboIds[0]
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, fireflyVboId)
+        GLES30.glBufferData(
+            GLES30.GL_ARRAY_BUFFER,
+            fireflyVertexArray.size * 4,
+            null,
+            GLES30.GL_DYNAMIC_DRAW
+        )
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
 
         val texIds = IntArray(2)
         GLES30.glGenTextures(2, texIds, 0)
@@ -68,7 +143,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
     override fun onDrawFrame(gl: GL10?) {
         val now = System.nanoTime()
-        val dt = ((now - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
+        val dt = ((now - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
         lastFrameNs = now
 
         val bass = audioEngine.bass
@@ -76,9 +151,14 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val high = audioEngine.high
         val beat = audioEngine.beat
 
-        phase += dt * (1.0f + bass * 2.5f + beat * 1.3f)
+        // Keep phase bounded so long-running sessions never suffer floating-point precision loss
+        phase += dt * (1.0f + bass * 2.2f + beat * 1.1f)
+        if (phase > 6283.185f) {
+            phase -= 6283.185f
+        }
 
-        val program = programs[activePresetIndex.coerceIn(0, programs.lastIndex)]
+        val presetIdx = activePresetIndex.coerceIn(0, programs.lastIndex)
+        val program = programs[presetIdx]
         if (program == 0) return
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
@@ -121,5 +201,110 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, quadVertices)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glDisableVertexAttribArray(0)
+
+        // Render hardware-accelerated additive Firefly particles + trails over the meadow backdrop
+        if (presetIdx == FIREFLY_PRESET_INDEX && fireflyParticleProgram != 0 && fireflyVboId != 0) {
+            renderFireflyParticles(dt, bass, mid, high, beat, palette)
+        }
+    }
+
+    private fun renderFireflyParticles(
+        dt: Float,
+        bass: Float,
+        mid: Float,
+        high: Float,
+        beat: Float,
+        palette: FloatArray
+    ) {
+        val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.5f)
+        val resolutionScale = (height / 1080f).coerceIn(0.6f, 2.2f)
+
+        trailSampleAccum += dt
+        val shiftTrail = trailSampleAccum >= 0.022f
+        if (shiftTrail) trailSampleAccum = 0f
+
+        var outIdx = 0
+        for (i in 0 until FIREFLY_COUNT) {
+            val f = fireflies[i]
+            val bandEnergy = (audioEngine.fftBuffer[f.freqBand].toInt() and 0xFF) / 255f
+
+            // Organic curl steering so fireflies swoop and dance fluidly without grid clipping
+            f.phase = (f.phase + dt * f.blinkSpeed) % (PI.toFloat() * 2f)
+            val turn = sin(f.phase * 1.3f + i * 0.37f) * 1.4f + cos(phase * 0.65f + i) * 0.9f
+            val angle = atan2(f.vy, f.vx) + turn * dt * (1.2f + mid * 2.4f)
+            val targetSpeed = 0.14f + bandEnergy * 0.42f + bass * 0.22f + beat * 0.18f
+
+            val targetVx = cos(angle) * targetSpeed
+            val targetVy = sin(angle) * targetSpeed
+            val steerBlend = (dt * 4.5f).coerceIn(0f, 1f)
+            f.vx += (targetVx - f.vx) * steerBlend
+            f.vy += (targetVy - f.vy) * steerBlend
+
+            f.x += (f.vx / aspect) * dt
+            f.y += f.vy * dt
+
+            // Gentle boundary steering back into view
+            if (f.x < -0.92f) f.vx += 0.65f * dt
+            if (f.x > 0.92f) f.vx -= 0.65f * dt
+            if (f.y < -0.90f) f.vy += 0.65f * dt
+            if (f.y > 0.90f) f.vy -= 0.65f * dt
+
+            if (shiftTrail) {
+                for (t in FIREFLY_TRAIL_STEPS - 1 downTo 1) {
+                    f.trailX[t] = f.trailX[t - 1]
+                    f.trailY[t] = f.trailY[t - 1]
+                }
+            }
+            f.trailX[0] = f.x
+            f.trailY[0] = f.y
+
+            val twinkle = 0.42f + 0.58f * ((sin(f.phase * 2.0f) + 1f) * 0.5f)
+            val energyBoost = (0.65f + bandEnergy * 0.95f + high * 0.35f + beat * 0.35f).coerceIn(0.4f, 1.85f)
+            val headSize = f.baseSize * resolutionScale * (0.80f + bandEnergy * 0.75f + beat * 0.35f)
+            val headAlpha = (twinkle * energyBoost).coerceIn(0.25f, 1.25f)
+            val dynamicMix = (f.colorMix + bandEnergy * 0.25f) % 1f
+
+            // Emit head + fading trail points into VBO
+            for (t in 0 until FIREFLY_TRAIL_STEPS) {
+                val trailFrac = 1f - (t.toFloat() / FIREFLY_TRAIL_STEPS)
+                val sizeScale = if (t == 0) 1.0f else (0.28f + 0.48f * trailFrac)
+                val alphaScale = if (t == 0) 1.0f else (trailFrac * trailFrac * 0.42f)
+
+                fireflyVertexArray[outIdx++] = f.trailX[t]
+                fireflyVertexArray[outIdx++] = f.trailY[t]
+                fireflyVertexArray[outIdx++] = headSize * sizeScale
+                fireflyVertexArray[outIdx++] = headAlpha * alphaScale
+                fireflyVertexArray[outIdx++] = dynamicMix
+            }
+        }
+
+        fireflyVertexBuffer.position(0)
+        fireflyVertexBuffer.put(fireflyVertexArray)
+        fireflyVertexBuffer.position(0)
+
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+
+        GLES30.glUseProgram(fireflyParticleProgram)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(fireflyParticleProgram, "uPalette"), 4, palette, 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(fireflyParticleProgram, "uBeat"), beat)
+
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, fireflyVboId)
+        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, fireflyVertexArray.size * 4, fireflyVertexBuffer)
+
+        val strideBytes = FLOATS_PER_FIREFLY_VERTEX * 4
+        // aPos (vec2)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, strideBytes, 0)
+        // aMeta (vec3: pointSize, alpha, colorMix)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, strideBytes, 2 * 4)
+
+        GLES30.glDrawArrays(GLES30.GL_POINTS, 0, TOTAL_FIREFLY_POINTS)
+
+        GLES30.glDisableVertexAttribArray(0)
+        GLES30.glDisableVertexAttribArray(1)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 }
