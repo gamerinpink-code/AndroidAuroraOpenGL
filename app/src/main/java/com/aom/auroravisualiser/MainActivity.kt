@@ -230,7 +230,6 @@ class MainActivity : AppCompatActivity() {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 // Retry Visualizer binding slightly after audio focus returns from permission dialog
                 audioEngine.start()
-                mainHandler.postDelayed({ audioEngine.start() }, 350L)
             }
             promptNotificationAccessIfNeeded()
         }
@@ -282,7 +281,7 @@ class MainActivity : AppCompatActivity() {
             val gainStr = String.format(Locale.US, "%.1fx", gainValue)
 
             hudLabel.text =
-                "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr\n" +
+                "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  (${audioEngine.statusText})\n" +
                 "\u25C0 \u25B6 Preset   \u25B2 \u25BC Color   OK Cycle Gain"
             hudLabel.animate().cancel()
             hudLabel.alpha = 1f
@@ -297,7 +296,6 @@ class MainActivity : AppCompatActivity() {
             == PackageManager.PERMISSION_GRANTED
         ) {
             audioEngine.start()
-            mainHandler.postDelayed({ audioEngine.start() }, 300L)
         }
     }
 

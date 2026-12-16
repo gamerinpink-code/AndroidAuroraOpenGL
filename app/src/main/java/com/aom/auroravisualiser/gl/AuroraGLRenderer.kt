@@ -149,7 +149,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val dt = ((now - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
         lastFrameNs = now
 
-        audioEngine.ensureCapturing()
+        audioEngine.pollIfNeeded()
         val bass = audioEngine.bass
         val mid = audioEngine.mid
         val high = audioEngine.high

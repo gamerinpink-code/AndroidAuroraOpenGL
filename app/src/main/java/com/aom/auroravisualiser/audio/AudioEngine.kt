@@ -6,8 +6,8 @@ import kotlin.math.*
 class AudioEngine {
 
     private var visualizer: Visualizer? = null
-    @Volatile private var shouldRun = false
-    @Volatile private var lastCaptureNs = 0L
+    private var pollWaveform = ByteArray(0)
+    private var pollFft = ByteArray(0)
 
     @Volatile var bass = 0f
     @Volatile var mid = 0f
@@ -16,6 +16,9 @@ class AudioEngine {
 
     // Default gain set to 1.0x (adjustable from 0.25x to 4.0x)
     @Volatile var gain = 1.0f
+
+    // Diagnostic status exposed to HUD if needed
+    @Volatile var statusText = "Initializing..."
 
     // 256-byte unsigned waveform (0..255, 128 = center) uploaded to OpenGL 1D texture
     val waveformBuffer = ByteArray(256) { 128.toByte() }
@@ -37,55 +40,60 @@ class AudioEngine {
 
     private var synthPhase = 0f
     private var lastUpdateNs = System.nanoTime()
-    private var lastRetryNs = 0L
+    @Volatile private var callbackActive = false
 
     fun start() {
-        shouldRun = true
-        bindVisualizer()
-    }
-
-    /** Called periodically from the GL render loop to self-heal if Android TV AudioFlinger delayed session 0 */
-    fun ensureCapturing() {
-        if (!shouldRun) return
-        val now = System.nanoTime()
-        val stale = visualizer == null || (lastCaptureNs > 0L && (now - lastCaptureNs) > 1_500_000_000L)
-        if (stale && (now - lastRetryNs) > 1_500_000_000L) {
-            lastRetryNs = now
-            bindVisualizer()
-        }
-    }
-
-    private fun bindVisualizer() {
-        releaseVisualizerOnly()
+        stop()
+        callbackActive = false
         try {
             val vis = Visualizer(0).apply {
-                captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                val capSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                captureSize = capSize
+                pollWaveform = ByteArray(capSize)
+                pollFft = ByteArray(capSize)
                 setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {
-                        lastCaptureNs = System.nanoTime()
+                        callbackActive = true
                         if (waveform != null) processWaveform(waveform)
                     }
 
                     override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
-                        lastCaptureNs = System.nanoTime()
+                        callbackActive = true
                         if (fft != null) processFft(fft)
                     }
                 }, Visualizer.getMaxCaptureRate(), true, true)
                 enabled = true
             }
             visualizer = vis
-            lastCaptureNs = System.nanoTime()
-        } catch (_: Exception) {
+            statusText = "Audio Live"
+        } catch (e: Exception) {
             visualizer = null
+            statusText = "Audio Err: ${e.javaClass.simpleName}"
+        }
+    }
+
+    /**
+     * Called once per frame on the GL thread: if Android TV suppresses async Visualizer callbacks,
+     * directly pull the current PCM & FFT buffers synchronously via getWaveForm() / getFft().
+     */
+    fun pollIfNeeded() {
+        val vis = visualizer ?: return
+        if (callbackActive) return
+        try {
+            if (vis.enabled) {
+                if (vis.getWaveForm(pollWaveform) == Visualizer.SUCCESS) {
+                    processWaveform(pollWaveform)
+                }
+                if (vis.getFft(pollFft) == Visualizer.SUCCESS) {
+                    processFft(pollFft)
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 
     fun stop() {
-        shouldRun = false
-        releaseVisualizerOnly()
-    }
-
-    private fun releaseVisualizerOnly() {
+        callbackActive = false
         try {
             visualizer?.enabled = false
             visualizer?.release()
