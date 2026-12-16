@@ -5,14 +5,20 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -30,7 +36,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioEngine: AudioEngine
     private lateinit var glView: AuroraGLSurfaceView
     private lateinit var hudLabel: TextView
-    private lateinit var nowPlayingOverlay: TextView
+    private lateinit var nowPlayingCard: LinearLayout
+    private lateinit var albumArtView: ImageView
+    private lateinit var trackTitleView: TextView
+    private lateinit var trackArtistView: TextView
 
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
     private var presetIdx = 0
@@ -64,17 +73,63 @@ class MainActivity : AppCompatActivity() {
             alpha = 0f
         }
 
-        nowPlayingOverlay = TextView(this).apply {
-            setTextColor(Color.WHITE)
+        // Sleek Now Playing Card with Album Art + Title + Artist
+        albumArtView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
-                setColor(Color.argb(185, 8, 10, 16))
-                cornerRadius = 20f
-                setStroke(2, Color.argb(110, 80, 240, 200))
+                setColor(Color.argb(220, 20, 24, 36))
+                cornerRadius = 14f
             }
-            setPadding(36, 20, 40, 20)
-            textSize = 18f
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, 14f)
+                }
+            }
+            visibility = View.GONE
+        }
+
+        trackTitleView = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        trackArtistView = TextView(this).apply {
+            setTextColor(Color.argb(210, 195, 225, 235))
+            textSize = 15f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        val textColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(trackTitleView)
+            addView(trackArtistView)
+        }
+
+        nowPlayingCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.argb(195, 8, 10, 16))
+                cornerRadius = 22f
+                setStroke(2, Color.argb(115, 80, 240, 200))
+            }
+            setPadding(24, 18, 36, 18)
             alpha = 0f
+            addView(albumArtView, LinearLayout.LayoutParams(96, 96).apply {
+                marginEnd = 22
+            })
+            addView(textColumn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                // Constrain max width cleanly on TV screens
+            })
         }
 
         val root = FrameLayout(this).apply {
@@ -82,12 +137,12 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
-            addView(nowPlayingOverlay, FrameLayout.LayoutParams(
+            addView(nowPlayingCard, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.START
             ).apply {
-                setMargins(48, 44, 0, 0)
+                setMargins(48, 44, 48, 0)
             })
             addView(hudLabel, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -110,12 +165,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showNowPlayingBanner(track: TrackInfo) {
-        if (!::nowPlayingOverlay.isInitialized) return
-        val subtitle = if (track.artist.isNotBlank()) "\n${track.artist}" else ""
-        nowPlayingOverlay.text = "\u266A  ${track.title}$subtitle"
-        nowPlayingOverlay.animate().cancel()
-        nowPlayingOverlay.alpha = 1f
-        nowPlayingOverlay.animate().alpha(0f).setStartDelay(5000).setDuration(600).start()
+        if (!::nowPlayingCard.isInitialized) return
+        trackTitleView.text = "\u266A  ${track.title}"
+        if (track.artist.isNotBlank()) {
+            trackArtistView.text = track.artist
+            trackArtistView.visibility = View.VISIBLE
+        } else {
+            trackArtistView.visibility = View.GONE
+        }
+
+        if (track.albumArt != null) {
+            albumArtView.setImageBitmap(track.albumArt)
+            albumArtView.visibility = View.VISIBLE
+        } else {
+            albumArtView.visibility = View.GONE
+        }
+
+        nowPlayingCard.animate().cancel()
+        nowPlayingCard.alpha = 1f
+        nowPlayingCard.animate().alpha(0f).setStartDelay(5000).setDuration(600).start()
     }
 
     private fun isNotificationAccessGranted(): Boolean {

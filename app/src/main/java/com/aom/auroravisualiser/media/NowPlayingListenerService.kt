@@ -2,92 +2,162 @@ package com.aom.auroravisualiser.media
 
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
-import android.os.Build
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
-
-data class TrackInfo(val title: String, val artist: String)
+import android.service.notification.StatusBarNotification
+import java.net.URL
+import java.util.concurrent.Executors
 
 class NowPlayingListenerService : NotificationListenerService() {
 
     private var sessionManager: MediaSessionManager? = null
-    private val activeCallbacks = mutableMapOf<String, MediaController.Callback>()
+    private var activeController: MediaController? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val artExecutor = Executors.newSingleThreadExecutor()
 
-    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-        attachToControllers(controllers)
+    private val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+        bindBestController(controllers)
+    }
+
+    private val controllerCallback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            extractAndPublish(metadata)
+        }
+
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            if (state?.state == PlaybackState.STATE_PLAYING) {
+                extractAndPublish(activeController?.metadata)
+            }
+        }
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         try {
-            val mgr = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-            sessionManager = mgr
+            sessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
             val cn = ComponentName(this, NowPlayingListenerService::class.java)
-            mgr.addOnActiveSessionsChangedListener(sessionsListener, cn)
-            attachToControllers(mgr.getActiveSessions(cn))
+            sessionManager?.addOnActiveSessionsChangedListener(sessionListener, cn)
+            bindBestController(sessionManager?.getActiveSessions(cn))
         } catch (_: Exception) {
         }
     }
 
     override fun onListenerDisconnected() {
         try {
-            sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener)
+            sessionManager?.removeOnActiveSessionsChangedListener(sessionListener)
+            activeController?.unregisterCallback(controllerCallback)
         } catch (_: Exception) {
         }
+        activeController = null
         super.onListenerDisconnected()
     }
 
-    private fun attachToControllers(controllers: List<MediaController>?) {
-        if (controllers.isNullOrEmpty()) return
-        for (controller in controllers) {
-            val pkg = controller.packageName ?: continue
-            if (!activeCallbacks.containsKey(pkg)) {
-                val cb = object : MediaController.Callback() {
-                    override fun onMetadataChanged(metadata: MediaMetadata?) {
-                        publishMetadata(metadata)
-                    }
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        // Re-check active sessions whenever a media notification updates (Spotify/Kodi/YouTube Music)
+        try {
+            val cn = ComponentName(this, NowPlayingListenerService::class.java)
+            bindBestController(sessionManager?.getActiveSessions(cn))
+        } catch (_: Exception) {
+        }
+    }
 
-                    override fun onPlaybackStateChanged(state: PlaybackState?) {
-                        if (state?.state == PlaybackState.STATE_PLAYING) {
-                            publishMetadata(controller.metadata)
-                        }
+    private fun bindBestController(controllers: List<MediaController>?) {
+        if (controllers.isNullOrEmpty()) return
+        val chosen = controllers.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: controllers.first()
+
+        if (activeController?.sessionToken != chosen.sessionToken) {
+            try {
+                activeController?.unregisterCallback(controllerCallback)
+            } catch (_: Exception) {
+            }
+            activeController = chosen
+            chosen.registerCallback(controllerCallback, mainHandler)
+        }
+        extractAndPublish(chosen.metadata)
+    }
+
+    private fun extractAndPublish(metadata: MediaMetadata?) {
+        if (metadata == null) return
+        val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+        if (title.isBlank()) return
+
+        val artist = (
+            metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+        )?.trim().orEmpty()
+
+        val album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim().orEmpty()
+
+        // 1. Direct embedded Bitmap (Spotify, Poweramp, local players)
+        val rawBmp = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+
+        if (rawBmp != null) {
+            val scaled = scaleBitmap(rawBmp, 160)
+            NowPlayingBus.publish(TrackInfo(title, artist, album, scaled))
+            return
+        }
+
+        // Publish text immediately so there is zero delay while URI artwork loads
+        NowPlayingBus.publish(TrackInfo(title, artist, album, null))
+
+        // 2. Fallback URI artwork (Kodi, YouTube Music, Plex, streaming apps)
+        val uriStr = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+
+        if (!uriStr.isNullOrBlank()) {
+            artExecutor.execute {
+                val bmp = loadBitmapFromUri(uriStr)
+                if (bmp != null) {
+                    val scaled = scaleBitmap(bmp, 160)
+                    mainHandler.post {
+                        NowPlayingBus.publish(TrackInfo(title, artist, album, scaled))
                     }
                 }
-                controller.registerCallback(cb)
-                activeCallbacks[pkg] = cb
-            }
-            if (controller.playbackState?.state == PlaybackState.STATE_PLAYING || controller.metadata != null) {
-                publishMetadata(controller.metadata)
             }
         }
     }
 
-    private fun publishMetadata(metadata: MediaMetadata?) {
-        if (metadata == null) return
-        val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
-            ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-            ?: return
-        val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-            ?: ""
-
-        if (title.isNotBlank()) {
-            NowPlayingBus.updateTrack(TrackInfo(title.trim(), artist.trim()))
+    private fun loadBitmapFromUri(uriStr: String): Bitmap? {
+        return try {
+            val uri = Uri.parse(uriStr)
+            when (uri.scheme?.lowercase()) {
+                "content", "file" -> contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it)
+                }
+                "http", "https" -> URL(uriStr).openStream().use {
+                    BitmapFactory.decodeStream(it)
+                }
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
-}
 
-object NowPlayingBus {
-    @Volatile var currentTrack: TrackInfo? = null
-    @Volatile var listener: ((TrackInfo) -> Unit)? = null
-
-    fun updateTrack(track: TrackInfo) {
-        if (track == currentTrack) return
-        currentTrack = track
-        listener?.invoke(track)
+    private fun scaleBitmap(src: Bitmap, maxDim: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        if (w <= maxDim && h <= maxDim) return src
+        val scale = maxDim.toFloat() / maxOf(w, h)
+        return Bitmap.createScaledBitmap(
+            src,
+            (w * scale).toInt().coerceAtLeast(1),
+            (h * scale).toInt().coerceAtLeast(1),
+            true
+        )
     }
 }
