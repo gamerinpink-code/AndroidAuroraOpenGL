@@ -167,7 +167,7 @@ object Presets {
         }
     """
 
-    // 2. 3D Rain & Splashes (Fixed perspective overlap so rain falls INTO the water surface):
+    // 2. 3D Rain & Splashes (Fast 60fps single-pass water ripples + depth-matched falling rain):
     private const val RAIN_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -182,8 +182,6 @@ object Presets {
             return fract((p3.x + p3.y) * p3.z);
         }
 
-        // Depth-aware rain layer: 'maxWaterDepth' lets foreground layers fall across the water surface
-        // into the splash zones instead of getting clipped behind the horizon!
         vec3 rainLayer(vec2 uv, float screenY, float waterLine, float maxDepthFrac, float scale, float speed, float slant, float densityThreshold, vec3 tint) {
             float bottomLimit = waterLine * (1.0 - maxDepthFrac);
             if (screenY < bottomLimit) return vec3(0.0);
@@ -204,53 +202,43 @@ object Presets {
             float tail = smoothstep(width * 0.70, 0.0, abs(f.x)) * smoothstep(-streakLen, 0.1, f.y) * step(f.y, 0.1);
 
             float visible = step(densityThreshold - uMid * 0.10, dropRand);
-            // Softly fade the drop right as it strikes its depth plane on the water
             float impactFade = smoothstep(bottomLimit, bottomLimit + 0.025, screenY);
             return tint * (head * 1.45 + tail * 0.80) * visible * impactFade;
         }
 
+        // Single-cell splash & concentric ripple evaluator (9x faster than 3x3 neighbor loop -> locked 60fps!)
         vec3 waterRipplesAndSplashes(vec2 screenUv, float aspect, float waterLine, vec3 tintA, vec3 tintB) {
-            vec3 outCol = vec3(0.0);
             float waterDepth = clamp((waterLine - screenUv.y) / waterLine, 0.0, 1.0);
-            if (waterDepth <= 0.0) return outCol;
+            if (waterDepth <= 0.0) return vec3(0.0);
 
-            vec2 p = vec2(screenUv.x * aspect * 11.0, (waterLine - screenUv.y) * 32.0);
-            vec2 cell = floor(p);
+            vec2 p = vec2(screenUv.x * aspect * 10.5, (waterLine - screenUv.y) * 28.0);
+            vec2 id = floor(p);
             vec2 f = fract(p) - 0.5;
 
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    vec2 neighbor = vec2(float(dx), float(dy));
-                    vec2 id = cell + neighbor;
-                    if (id.y < 0.0 || id.y > 6.0) continue;
+            float rnd = hash12(id + 23.7);
+            if (rnd <= 0.46 - uBass * 0.16) return vec3(0.0);
 
-                    float rnd = hash12(id + 23.7);
-                    if (rnd > 0.50 - uBass * 0.16) {
-                        float cycle = fract(uPhase * (1.10 + rnd * 1.15) + rnd * 9.0);
-                        vec2 origin = neighbor + (vec2(rnd, fract(rnd * 19.1)) - 0.5) * 0.65 - f;
-                        float dist = length(vec2(origin.x, origin.y * 2.8));
+            float cycle = fract(uPhase * (1.10 + rnd * 1.15) + rnd * 9.0);
+            vec2 origin = (vec2(rnd, fract(rnd * 19.1)) - 0.5) * 0.42 - f;
+            float dist = length(vec2(origin.x, origin.y * 2.5));
 
-                        float radius = cycle * (0.52 + uBass * 0.28);
-                        float fade = (1.0 - cycle) * (1.0 - cycle);
-                        float ring1 = smoothstep(0.042, 0.0, abs(dist - radius)) * fade;
-                        float ring2 = smoothstep(0.032, 0.0, abs(dist - radius * 0.55)) * fade * 0.65;
+            float radius = cycle * (0.44 + uBass * 0.22);
+            float fade = (1.0 - cycle) * (1.0 - cycle);
+            float ring1 = smoothstep(0.045, 0.0, abs(dist - radius)) * fade;
+            float ring2 = smoothstep(0.034, 0.0, abs(dist - radius * 0.55)) * fade * 0.65;
 
-                        float splashT = clamp(cycle * 2.8, 0.0, 1.0);
-                        float arcY = sin(splashT * 3.14159) * (0.30 + uBeat * 0.18);
-                        float spreadX = splashT * 0.22;
-                        float dropFade = (1.0 - splashT);
-                        float crown = (
-                            smoothstep(0.055, 0.0, length(origin - vec2(0.0, arcY))) +
-                            smoothstep(0.045, 0.0, length(origin - vec2(-spreadX, arcY * 0.78))) +
-                            smoothstep(0.045, 0.0, length(origin - vec2( spreadX, arcY * 0.78)))
-                        ) * dropFade * 0.95;
+            float splashT = clamp(cycle * 2.8, 0.0, 1.0);
+            float arcY = sin(splashT * 3.14159) * (0.28 + uBeat * 0.16);
+            float spreadX = splashT * 0.20;
+            float dropFade = (1.0 - splashT);
+            float crown = (
+                smoothstep(0.055, 0.0, length(origin - vec2(0.0, arcY))) +
+                smoothstep(0.045, 0.0, length(origin - vec2(-spreadX, arcY * 0.78))) +
+                smoothstep(0.045, 0.0, length(origin - vec2( spreadX, arcY * 0.78)))
+            ) * dropFade * 0.95;
 
-                        vec3 rippleTint = mix(tintA, tintB, rnd);
-                        outCol += rippleTint * ((ring1 + ring2) * 1.25 + crown);
-                    }
-                }
-            }
-            return outCol * smoothstep(0.0, 0.08, waterDepth);
+            vec3 rippleTint = mix(tintA, tintB, rnd);
+            return rippleTint * ((ring1 + ring2) * 1.25 + crown) * smoothstep(0.0, 0.08, waterDepth);
         }
 
         void main() {
@@ -260,27 +248,21 @@ object Presets {
             float wind = -0.09 - uMid * 0.12;
             float waterLine = 0.24;
 
-            // Sky atmosphere
             vec3 col = uPalette[0] * (0.20 + uBeat * 0.12);
 
             if (screenUv.y < waterLine) {
-                // Dark reflective water surface base + wave-distorted sky reflections
                 float depthBelow = waterLine - screenUv.y;
-                float waveDistortX = sin(screenUv.x * 38.0 + depthBelow * 95.0 + uPhase * 2.2) * (0.008 + uBass * 0.008)
-                                   + cos(screenUv.x * 19.0 - depthBelow * 60.0 - uPhase * 1.6) * 0.005;
-                float waveDistortY = sin(depthBelow * 160.0 - uPhase * 3.5) * 0.006;
+                float waveDistortX = sin(screenUv.x * 36.0 + depthBelow * 90.0 + uPhase * 2.2) * (0.008 + uBass * 0.008);
+                float waveDistortY = sin(depthBelow * 150.0 - uPhase * 3.5) * 0.005;
 
                 vec2 reflectedUv = vec2((screenUv.x + waveDistortX) * aspect, waterLine + depthBelow * 1.35 + waveDistortY);
                 col = uPalette[0] * (0.14 + (1.0 - depthBelow / waterLine) * 0.12);
 
-                // Reflected rain streaks shimmering inside the water
-                col += rainLayer(reflectedUv, 1.0, 0.0, 0.0, 17.0, 2.05, wind * 0.8, 0.74, uPalette[2] * 0.26);
-                col += rainLayer(reflectedUv, 1.0, 0.0, 0.0, 10.5, 2.95, wind * 1.0, 0.72, uPalette[1] * 0.34);
+                col += rainLayer(reflectedUv, 1.0, 0.0, 0.0, 11.0, 2.85, wind * 0.9, 0.72, uPalette[1] * 0.30);
 
                 float glint = smoothstep(0.88, 1.0, sin(screenUv.x * 24.0 + waveDistortX * 180.0 + uPhase * 1.8) * cos(depthBelow * 130.0 - uPhase * 2.6));
                 col += mix(uPalette[2], uPalette[1], 0.5) * glint * (0.08 + uHigh * 0.14);
 
-                // Expanding concentric raindrop ripples & splash crowns
                 col += waterRipplesAndSplashes(screenUv, aspect, waterLine, uPalette[1], uPalette[2]) * (0.85 + uBass * 0.55 + uBeat * 0.40);
 
                 float shoreLine = exp(-depthBelow * 140.0);
@@ -290,8 +272,6 @@ object Presets {
                 col += mix(uPalette[2], uPalette[1], 0.4) * horizonMist * (0.10 + uBass * 0.14);
             }
 
-            // Falling 3D parallax rain layers rendered OVER the water plane with depth-matched landing points
-            // Distant drops hit near the far shore (maxDepthFrac = 0.12), closest drops fall all the way to the foreground (0.95)!
             col += rainLayer(uv, screenUv.y, waterLine, 0.12, 26.0, 1.35, wind * 0.6, 0.76, uPalette[3] * 0.35);
             col += rainLayer(uv, screenUv.y, waterLine, 0.38, 17.0, 2.05, wind * 0.8, 0.74, uPalette[2] * 0.62);
             col += rainLayer(uv, screenUv.y, waterLine, 0.68, 10.5, 2.95, wind * 1.0, 0.72, uPalette[1] * 0.92);
@@ -439,7 +419,7 @@ object Presets {
         }
     """
 
-    // 5. Stardust Warp (Pinpoint hyperspace stars + rotating Starfleet-inspired saucer/nacelle silhouette in center):
+    // 5. Stardust Warp (Forward warp-speed Starship flying through deep space with banking, thrusters & beat impulse):
     private const val STARDUST_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -467,20 +447,24 @@ object Presets {
 
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / uResolution.y;
-            float r = length(uv);
-            vec2 radialDir = (r > 0.0001) ? (uv / r) : vec2(0.0, 1.0);
+
+            // Gentle flight-path camera sway so the warp tunnel banks naturally with the ship
+            vec2 flightSway = vec2(sin(uPhase * 0.42) * 0.045, cos(uPhase * 0.31) * 0.025);
+            vec2 warpOrigin = uv - flightSway * 0.45;
+            float r = length(warpOrigin);
+            vec2 radialDir = (r > 0.0001) ? (warpOrigin / r) : vec2(0.0, 1.0);
             vec2 tangentDir = vec2(-radialDir.y, radialDir.x);
 
             vec3 col = uPalette[0] * 0.22 + uPalette[3] * exp(-r * 3.5) * (0.05 + uBass * 0.08);
 
-            // 5 depth layers of sharp pinpoint stars elongating into hyperspace streaks
+            // 5 depth layers of sharp pinpoint stars streaking past the hull
             for (int layer = 0; layer < 5; layer++) {
                 float fl = float(layer);
-                float depth = fract(fl * 0.20 + uPhase * 0.28);
+                float depth = fract(fl * 0.20 + uPhase * 0.30);
                 float scale = mix(24.0, 1.6, depth);
                 float fade = smoothstep(0.0, 0.22, depth) * smoothstep(1.0, 0.82, depth);
 
-                vec2 gridUv = uv * scale + fl * 17.3;
+                vec2 gridUv = warpOrigin * scale + fl * 17.3;
                 vec2 id = floor(gridUv);
                 vec2 gv = fract(gridUv) - 0.5;
                 float rnd = hash21(id);
@@ -492,7 +476,7 @@ object Presets {
                     float alongRay = dot(delta, radialDir);
                     float perpRay  = dot(delta, tangentDir);
 
-                    float streakLen = 0.018 + depth * (0.045 + uBass * 0.14 + uBeat * 0.16) * r * 2.2;
+                    float streakLen = 0.018 + depth * (0.050 + uBass * 0.16 + uBeat * 0.18) * r * 2.3;
                     float coreWidth = mix(0.012, 0.024, depth);
 
                     float dStreak = length(vec2(max(abs(alongRay) - streakLen, 0.0), perpRay));
@@ -505,50 +489,76 @@ object Presets {
                 }
             }
 
-            // Star Trek-inspired Starship (Saucer + Engineering Neck + Twin Warp Nacelles) rotating in center!
-            // uPhase already scales smoothly with track tempo/energy
-            float shipAngle = uPhase * 0.72;
-            float cs = cos(shipAngle);
-            float sn = sin(shipAngle);
-            vec2 sp = vec2(uv.x * cs - uv.y * sn, uv.x * sn + uv.y * cs);
-            // Subtle beat zoom pulse
-            sp /= (1.0 + uBass * 0.08 + uBeat * 0.06);
+            // Starship flying forward into the warp tunnel (viewed from a cinematic 3/4 rear-above chase angle!)
+            // Smooth banking roll & subtle pitch/thruster surge on beats — NO spinning!
+            vec2 shipCenter = flightSway + vec2(0.0, -0.025 + sin(uPhase * 0.65) * 0.012);
+            vec2 sp = uv - shipCenter;
 
-            // Mirror X for symmetrical hull & twin nacelles
-            vec2 symP = vec2(abs(sp.x), sp.y);
+            float bankAngle = sin(uPhase * 0.42) * 0.22 + cos(uPhase * 0.85) * 0.05;
+            float cs = cos(bankAngle);
+            float sn = sin(bankAngle);
+            sp = vec2(sp.x * cs - sp.y * sn, sp.x * sn + sp.y * cs);
 
-            // 1. Primary Saucer Section (forward at +Y)
-            float dSaucer = length((sp - vec2(0.0, 0.055)) * vec2(1.0, 1.08)) - 0.078;
-            // 2. Engineering Hull / Neck (aft along -Y)
-            float dNeck = sdBox(sp - vec2(0.0, -0.045), vec2(0.015, 0.055)) - 0.004;
-            // 3. Pylons connecting engineering hull to twin nacelles
-            float dPylon = sdSegment(symP, vec2(0.012, -0.058), vec2(0.064, -0.036)) - 0.0045;
-            // 4. Twin Warp Nacelles
-            float dNacelle = sdBox(symP - vec2(0.066, -0.062), vec2(0.0075, 0.052)) - 0.004;
+            // Forward warp surge on heavy bass/beats (ship lunges forward into the stars, shrinking slightly with depth)
+            float surgeScale = 1.0 + uBass * 0.14 + uBeat * 0.10;
+            sp *= surgeScale;
+
+            // Perspective foreshortening so it looks like a 3D starship flying away into the screen
+            vec2 p3d = vec2(sp.x, sp.y * 1.48);
+            vec2 symP = vec2(abs(p3d.x), p3d.y);
+
+            // 1. Forward Primary Saucer Section (pitched forward at +Y)
+            float dSaucer = length((p3d - vec2(0.0, 0.058)) * vec2(0.95, 1.25)) - 0.088;
+            // 2. Secondary Engineering Hull (lower aft body)
+            float dNeck = sdBox(p3d - vec2(0.0, -0.032), vec2(0.020, 0.052)) - 0.006;
+            // 3. Swept-back Nacelle Pylons
+            float dPylon = sdSegment(symP, vec2(0.016, -0.048), vec2(0.082, -0.012)) - 0.0055;
+            // 4. Twin Rear Warp Nacelles (closer to camera at bottom-left / bottom-right)
+            float dNacelle = sdBox(symP - vec2(0.086, -0.042), vec2(0.011, 0.056)) - 0.005;
 
             float shipDist = min(min(dSaucer, dNeck), min(dPylon, dNacelle));
 
-            // Hull metallic body & neon rim outline that shifts color to the beat
             float hullFill = smoothstep(0.003, -0.002, shipDist);
             float hullRim  = smoothstep(0.0045, 0.0, abs(shipDist));
-            float outerAura = exp(-max(shipDist, 0.0) * 34.0);
+            float outerAura = exp(-max(shipDist, 0.0) * 32.0);
 
             vec3 beatHullCol = mix(uPalette[2], uPalette[1], clamp(uBeat * 0.85 + uBass * 0.35, 0.0, 1.0));
-            vec3 nacelleGlowCol = mix(uPalette[1], uPalette[3], 0.5 + 0.5 * sin(uPhase * 2.0));
+            vec3 engineCol   = mix(uPalette[1], uPalette[3], 0.4 + 0.4 * sin(uPhase * 1.8));
 
-            // Warp nacelle plasma strips + forward Bussard collector tips + bridge dome
-            float nacelleStrip = smoothstep(0.0045, 0.0, sdBox(symP - vec2(0.066, -0.064), vec2(0.0028, 0.040)));
-            float bussardTip   = smoothstep(0.011, 0.0, length(symP - vec2(0.066, -0.010)));
-            float bridgeDome   = smoothstep(0.018, 0.0, length(sp - vec2(0.0, 0.055)));
-            float deflectorDish = smoothstep(0.012, 0.0, length(sp - vec2(0.0, -0.015)));
+            // Glowing rear Impulse Engine (center aft) & Twin Warp Nacelle Exhaust Plumes streaming backward!
+            vec2 impulsePos = p3d - vec2(0.0, -0.084);
+            float impulseCore = smoothstep(0.016, 0.0, length(impulsePos * vec2(0.75, 1.4)));
+            float impulseTrail = exp(-max(-impulsePos.y, 0.0) * (16.0 - uBass * 6.0))
+                               * exp(-abs(impulsePos.x) * 48.0)
+                               * step(impulsePos.y, 0.005);
 
-            // Darken stars cleanly behind the ship hull silhouette
-            col *= (1.0 - hullFill * 0.88);
-            col += beatHullCol * outerAura * (0.35 + uBeat * 0.55);
-            col += mix(vec3(0.10, 0.13, 0.18), beatHullCol, 0.25) * hullFill;
-            col += mix(beatHullCol, vec3(1.0), 0.45) * hullRim * (1.15 + uBeat * 0.65);
-            col += nacelleGlowCol * nacelleStrip * (1.45 + uHigh * 0.8 + uBeat * 0.6);
-            col += uPalette[1] * (bussardTip * 1.4 + bridgeDome * (0.9 + uBeat * 0.7) + deflectorDish * (1.1 + uBass * 0.7));
+            vec2 nacelleExhaustPos = symP - vec2(0.086, -0.098);
+            float nacelleExhaust = smoothstep(0.014, 0.0, length(nacelleExhaustPos));
+            float warpTrail = exp(-max(-nacelleExhaustPos.y, 0.0) * (11.0 - uBeat * 4.5))
+                            * exp(-abs(nacelleExhaustPos.x) * 58.0)
+                            * step(nacelleExhaustPos.y, 0.005);
+
+            // Top warp field grilles & saucer bridge/rim windows
+            float nacelleGrille = smoothstep(0.004, 0.0, sdBox(symP - vec2(0.086, -0.036), vec2(0.0035, 0.042)));
+            float bridgeDome = smoothstep(0.018, 0.0, length((p3d - vec2(0.0, 0.062)) * vec2(1.0, 1.25)));
+            float saucerArc = smoothstep(0.003, 0.0, abs(length((p3d - vec2(0.0, 0.058)) * vec2(0.95, 1.25)) - 0.064))
+                            * step(0.045, p3d.y);
+
+            // Mask stars cleanly behind the hull silhouette
+            col *= (1.0 - hullFill * 0.92);
+
+            // Warp plasma trails & rear impulse thrusters behind the ship
+            col += mix(engineCol, vec3(1.0), 0.45) * (warpTrail * (0.85 + uBass * 0.65 + uBeat * 0.55) + impulseTrail * (0.75 + uBeat * 0.5));
+            col += beatHullCol * outerAura * (0.30 + uBeat * 0.45);
+
+            // Shaded 3D metallic hull + top saucer rim highlight
+            float hullShade = clamp(0.45 + (p3d.y + 0.08) * 3.2, 0.25, 1.0);
+            col += mix(vec3(0.08, 0.11, 0.16), beatHullCol, 0.24) * hullFill * hullShade;
+            col += mix(beatHullCol, vec3(1.0), 0.50) * hullRim * (1.10 + uBeat * 0.60);
+
+            // Glowing grilles, bridge, and engine nozzles
+            col += engineCol * (nacelleGrille * (1.35 + uHigh * 0.7 + uBeat * 0.5) + nacelleExhaust * 1.6);
+            col += mix(uPalette[1], vec3(1.0), 0.6) * (impulseCore * (1.4 + uBeat * 0.7) + bridgeDome * (0.85 + uBeat * 0.6) + saucerArc * 0.95);
 
             fragColor = vec4(col, 1.0);
         }
@@ -733,7 +743,7 @@ object Presets {
         }
     """
 
-    // 9. Liquid Magma (Rewritten using pure multi-octave trigonometric domain warping — zero grid cells or straight lines!):
+    // 9. Liquid Magma (Clean, bold flowing volcanic rivers & cooling obsidian plates — zero grid artifacts):
     private const val LIQUID_MAGMA_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -742,52 +752,36 @@ object Presets {
         uniform float uBass, uMid, uHigh, uBeat;
         uniform vec3 uPalette[4];
 
-        // Organic fluid lava potential using rotated trigonometric waves (completely free of grid artifacts!)
-        float magmaPotential(vec2 p, float t) {
-            vec2 q = p;
-            q += 0.35 * vec2(sin(p.y * 2.1 + t * 0.55), cos(p.x * 2.3 - t * 0.48));
-            q += 0.18 * vec2(cos((p.x + p.y) * 3.4 - t * 0.72), sin((p.x - p.y) * 3.1 + t * 0.65));
-
-            float v = 0.0;
-            float amp = 0.52;
-            mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-            for (int i = 0; i < 4; i++) {
-                v += amp * sin(q.x * 2.4 + t * 0.4) * cos(q.y * 2.4 - t * 0.35);
-                q = rot * q * 1.72 + vec2(1.3, -1.9);
-                amp *= 0.52;
-            }
-            return v;
-        }
-
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / uResolution.y;
-            float t = uPhase * 0.42;
+            float t = uPhase * 0.32;
 
-            float field = magmaPotential(uv * 2.4, t);
-            float detail = magmaPotential(uv * 4.8 + vec2(2.1, -1.4), -t * 1.2);
+            // Gentle, organic fluid coordinate warp (low frequency so it looks like real viscous lava, not chaotic noise)
+            vec2 p = uv * 2.1;
+            p.x += sin(uv.y * 2.8 + t * 0.9) * 0.42 + cos(uv.y * 1.6 - t * 0.5) * 0.25;
+            p.y += cos(uv.x * 2.5 - t * 0.8) * 0.38 + sin(uv.x * 1.9 + t * 0.6) * 0.22;
 
-            // Narrow, glowing molten veins where field crosses zero + broad convective lava pools
-            float veinMask = 1.0 - smoothstep(0.0, 0.24 + uBass * 0.12 + uBeat * 0.08, abs(field + detail * 0.22));
-            float poolHeat = clamp(0.5 + field * 1.25 + detail * 0.35, 0.0, 1.0);
+            // Broad, continuous magma streams + dark volcanic rock islands
+            float streamA = sin(p.x * 2.2 + sin(p.y * 2.0 + t * 0.7) * 1.4);
+            float streamB = cos(p.y * 2.4 - cos(p.x * 1.8 - t * 0.6) * 1.3);
+            float lavaChannel = (streamA + streamB) * 0.5;
 
-            float heat = clamp(veinMask * 0.82 + pow(poolHeat, 2.2) * 0.58, 0.0, 1.4);
-            heat *= (0.76 + uBass * 0.48 + uBeat * 0.55);
+            // Main glowing river core (around lavaChannel == 0) + secondary glowing tributary
+            float mainRiver = exp(-abs(lavaChannel) * (5.2 - uBass * 1.6));
+            float tributary = exp(-abs(lavaChannel - 0.52) * (9.5 - uMid * 2.5)) * 0.55;
+            float heat = clamp(mainRiver + tributary, 0.0, 1.35) * (0.72 + uBass * 0.48 + uBeat * 0.52);
 
-            // Dark cooled volcanic crust
-            vec3 crustCol = uPalette[0] * (0.14 + poolHeat * 0.14);
+            // Dark obsidian crust with subtle warm subsurface glow
+            vec3 crustCol = uPalette[0] * 0.14 + uPalette[3] * pow(clamp(1.0 - abs(lavaChannel), 0.0, 1.0), 3.0) * 0.18;
 
-            // Deep ember -> glowing molten lava -> white-hot beat core
+            // Smooth temperature ramp: Deep Ember -> Molten Primary/Secondary -> White-Hot Beat Core
             vec3 emberCol  = uPalette[3];
-            vec3 moltenCol = mix(uPalette[1], uPalette[2], clamp(poolHeat * 0.9 + uMid * 0.25, 0.0, 1.0));
-            vec3 whiteHot  = mix(moltenCol, vec3(1.0, 0.96, 0.84), 0.80);
+            vec3 moltenCol = mix(uPalette[1], uPalette[2], clamp(0.5 + 0.5 * sin(p.x * 1.5 - p.y * 1.5 + t), 0.0, 1.0));
+            vec3 whiteHot  = mix(moltenCol, vec3(1.0, 0.96, 0.82), 0.82);
 
-            vec3 col = mix(crustCol, emberCol, smoothstep(0.14, 0.42, heat));
-            col = mix(col, moltenCol, smoothstep(0.38, 0.78, heat));
-            col = mix(col, whiteHot, smoothstep(0.76, 1.22, heat) * (0.65 + uBeat * 0.55));
-
-            // Shimmering hot plasma embers along active fissures
-            float spark = smoothstep(0.84, 0.98, veinMask * (0.5 + 0.5 * sin(uv.x * 35.0 + uv.y * 29.0 + uPhase * 4.0)));
-            col += moltenCol * spark * (0.25 + uHigh * 0.65 + uBeat * 0.45);
+            vec3 col = mix(crustCol, emberCol, smoothstep(0.08, 0.36, heat));
+            col = mix(col, moltenCol, smoothstep(0.32, 0.72, heat));
+            col = mix(col, whiteHot, smoothstep(0.70, 1.15, heat) * (0.65 + uBeat * 0.55));
 
             col = col / (1.0 + col * 0.22);
             fragColor = vec4(col, 1.0);

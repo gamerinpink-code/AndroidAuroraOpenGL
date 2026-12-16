@@ -9,6 +9,8 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
@@ -41,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
     private var presetIdx = 0
     private var paletteIdx = 0
@@ -73,7 +76,6 @@ class MainActivity : AppCompatActivity() {
             alpha = 0f
         }
 
-        // Sleek Now Playing Card with Album Art + Title + Artist
         albumArtView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
@@ -127,9 +129,7 @@ class MainActivity : AppCompatActivity() {
             addView(textColumn, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                // Constrain max width cleanly on TV screens
-            })
+            ))
         }
 
         val root = FrameLayout(this).apply {
@@ -197,16 +197,22 @@ class MainActivity : AppCompatActivity() {
             == PackageManager.PERMISSION_GRANTED
         ) {
             audioEngine.start()
+            promptNotificationAccessIfNeeded()
         } else {
+            // Request RECORD_AUDIO first WITHOUT immediately launching Settings over the dialog!
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
+    }
 
+    private fun promptNotificationAccessIfNeeded() {
         if (!isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)) {
             prefs.edit().putBoolean("prompted_notif_access", true).apply()
-            try {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            } catch (_: Exception) {
-            }
+            mainHandler.postDelayed({
+                try {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (_: Exception) {
+                }
+            }, 650L)
         }
     }
 
@@ -220,8 +226,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            audioEngine.start()
+        if (requestCode == 101) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                // Retry Visualizer binding slightly after audio focus returns from permission dialog
+                audioEngine.start()
+                mainHandler.postDelayed({ audioEngine.start() }, 350L)
+            }
+            promptNotificationAccessIfNeeded()
         }
     }
 
@@ -286,10 +297,12 @@ class MainActivity : AppCompatActivity() {
             == PackageManager.PERMISSION_GRANTED
         ) {
             audioEngine.start()
+            mainHandler.postDelayed({ audioEngine.start() }, 300L)
         }
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacksAndMessages(null)
         audioEngine.stop()
         glView.onPause()
         super.onPause()

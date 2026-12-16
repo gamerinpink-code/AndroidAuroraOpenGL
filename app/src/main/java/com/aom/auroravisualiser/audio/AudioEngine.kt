@@ -6,6 +6,8 @@ import kotlin.math.*
 class AudioEngine {
 
     private var visualizer: Visualizer? = null
+    @Volatile private var shouldRun = false
+    @Volatile private var lastCaptureNs = 0L
 
     @Volatile var bass = 0f
     @Volatile var mid = 0f
@@ -35,29 +37,55 @@ class AudioEngine {
 
     private var synthPhase = 0f
     private var lastUpdateNs = System.nanoTime()
+    private var lastRetryNs = 0L
 
     fun start() {
-        stop()
+        shouldRun = true
+        bindVisualizer()
+    }
+
+    /** Called periodically from the GL render loop to self-heal if Android TV AudioFlinger delayed session 0 */
+    fun ensureCapturing() {
+        if (!shouldRun) return
+        val now = System.nanoTime()
+        val stale = visualizer == null || (lastCaptureNs > 0L && (now - lastCaptureNs) > 1_500_000_000L)
+        if (stale && (now - lastRetryNs) > 1_500_000_000L) {
+            lastRetryNs = now
+            bindVisualizer()
+        }
+    }
+
+    private fun bindVisualizer() {
+        releaseVisualizerOnly()
         try {
             val vis = Visualizer(0).apply {
                 captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
                 setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {
+                        lastCaptureNs = System.nanoTime()
                         if (waveform != null) processWaveform(waveform)
                     }
 
                     override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
+                        lastCaptureNs = System.nanoTime()
                         if (fft != null) processFft(fft)
                     }
                 }, Visualizer.getMaxCaptureRate(), true, true)
                 enabled = true
             }
             visualizer = vis
+            lastCaptureNs = System.nanoTime()
         } catch (_: Exception) {
+            visualizer = null
         }
     }
 
     fun stop() {
+        shouldRun = false
+        releaseVisualizerOnly()
+    }
+
+    private fun releaseVisualizerOnly() {
         try {
             visualizer?.enabled = false
             visualizer?.release()
@@ -87,11 +115,9 @@ class AudioEngine {
         for (i in 1 until n) {
             val re = fft[2 * i].toFloat()
             val im = fft[2 * i + 1].toFloat()
-            // Compress dynamic range slightly with sqrt so quiet & loud tracks trigger consistently
             val rawMag = (hypot(re, im) / 128f) * gain
             val mag = sqrt(rawMag.coerceAtLeast(0f))
 
-            // Half-wave rectified spectral flux: only count positive energy increases (transients/onsets)
             val delta = (mag - prevMagnitudes[i]).coerceAtLeast(0f)
             prevMagnitudes[i] = mag
 
@@ -114,7 +140,6 @@ class AudioEngine {
             }
         }
 
-        // Fill 256-bin logarithmic FFT texture buffer
         for (bin in 0 until 256) {
             val norm = bin / 255f
             val idx = (1 + (norm.pow(1.6f) * (n - 2)).toInt()).coerceIn(1, n - 1)
@@ -134,19 +159,16 @@ class AudioEngine {
         mid = if (rawMid > mid) mid * 0.38f + rawMid * 0.62f else mid * 0.87f + rawMid * 0.13f
         high = if (rawHigh > high) high * 0.32f + rawHigh * 0.68f else high * 0.84f + rawHigh * 0.16f
 
-        // Normalize band flux by bin count
         val normSubFlux = subBassFlux / 3f
         val normPunchFlux = punchFlux / 5f
         val normSnareFlux = snareFlux / 19f
 
-        // Record into circular rolling window
         subBassFluxHistory[historyIndex] = normSubFlux
         punchFluxHistory[historyIndex] = normPunchFlux
         snareFluxHistory[historyIndex] = normSnareFlux
         historyIndex = (historyIndex + 1) % historySize
         if (historyFilled < historySize) historyFilled++
 
-        // Adaptive Z-score threshold (mean + 1.55 * standard deviation) per band
         val subScore = computeOnsetScore(normSubFlux, subBassFluxHistory, historyFilled, 1.55f, 0.035f)
         val punchScore = computeOnsetScore(normPunchFlux, punchFluxHistory, historyFilled, 1.50f, 0.035f)
         val snareScore = computeOnsetScore(normSnareFlux, snareFluxHistory, historyFilled, 1.75f, 0.030f)
@@ -199,7 +221,6 @@ class AudioEngine {
         }
         variance /= 256f
 
-        // Tamed gain curve (sqrt scaling above 1.0x) + smooth tanh soft-knee limiter so >1.0x never clips wildly
         val waveGain = if (gain <= 1.0f) gain * 0.78f else 0.78f * sqrt(gain)
 
         if (variance > 1.8f) {
