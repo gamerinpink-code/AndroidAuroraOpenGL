@@ -1,5 +1,9 @@
 package com.aom.auroravisualiser.audio
 
+import android.annotation.SuppressLint
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.media.audiofx.Visualizer
 import kotlin.math.*
 
@@ -9,6 +13,10 @@ class AudioEngine {
     private var pollWaveform = ByteArray(0)
     private var pollFft = ByteArray(0)
 
+    private var micRecord: AudioRecord? = null
+    private var micThread: Thread? = null
+    @Volatile private var micRunning = false
+
     @Volatile var bass = 0f
     @Volatile var mid = 0f
     @Volatile var high = 0f
@@ -17,15 +25,11 @@ class AudioEngine {
     // Default gain set to 1.0x (adjustable from 0.25x to 4.0x)
     @Volatile var gain = 1.0f
 
-    // Diagnostic status exposed to HUD if needed
     @Volatile var statusText = "Initializing..."
 
-    // 256-byte unsigned waveform (0..255, 128 = center) uploaded to OpenGL 1D texture
     val waveformBuffer = ByteArray(256) { 128.toByte() }
-    // 256-byte unsigned FFT spectrum uploaded to OpenGL 1D texture for radial/spectrum shaders
     val fftBuffer = ByteArray(256) { 0.toByte() }
 
-    // Spectral flux onset detection history (43 frames ≈ 1 second at ~43Hz capture rate)
     private val historySize = 43
     private val subBassFluxHistory = FloatArray(historySize)
     private val punchFluxHistory = FloatArray(historySize)
@@ -33,18 +37,19 @@ class AudioEngine {
     private var historyIndex = 0
     private var historyFilled = 0
 
-    // Previous frame bin magnitudes for half-wave rectified spectral flux
     private var prevMagnitudes = FloatArray(0)
     private var lastBeatTimeNs = 0L
-    private val minBeatIntervalNs = 165_000_000L // 165ms debounce (~360 BPM max sixteenth-note cap)
+    private val minBeatIntervalNs = 165_000_000L
 
     private var synthPhase = 0f
     private var lastUpdateNs = System.nanoTime()
     @Volatile private var callbackActive = false
+    @Volatile private var zeroSignalFrames = 0
 
     fun start() {
         stop()
         callbackActive = false
+        zeroSignalFrames = 0
         try {
             val vis = Visualizer(0).apply {
                 val capSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
@@ -65,17 +70,14 @@ class AudioEngine {
                 enabled = true
             }
             visualizer = vis
-            statusText = "Audio Live"
+            statusText = "System Audio"
         } catch (e: Exception) {
             visualizer = null
-            statusText = "Audio Err: ${e.javaClass.simpleName}"
+            statusText = "Mic Fallback"
+            startMicFallback()
         }
     }
 
-    /**
-     * Called once per frame on the GL thread: if Android TV suppresses async Visualizer callbacks,
-     * directly pull the current PCM & FFT buffers synchronously via getWaveForm() / getFft().
-     */
     fun pollIfNeeded() {
         val vis = visualizer ?: return
         if (callbackActive) return
@@ -92,8 +94,88 @@ class AudioEngine {
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun startMicFallback() {
+        if (micRunning) return
+        try {
+            val sampleRate = 44100
+            val bufSize = maxOf(
+                AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT),
+                2048
+            )
+            val rec = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufSize
+            )
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                rec.release()
+                statusText = "No Audio Source"
+                return
+            }
+            micRecord = rec
+            micRunning = true
+            rec.startRecording()
+
+            micThread = Thread {
+                val pcm16 = ShortArray(1024)
+                val waveBytes = ByteArray(1024)
+                val fftBytes = ByteArray(1024)
+                while (micRunning) {
+                    val read = rec.read(pcm16, 0, pcm16.size)
+                    if (read > 0) {
+                        for (i in 0 until 1024) {
+                            val s = if (i < read) pcm16[i].toInt() else 0
+                            waveBytes[i] = ((s shr 8) + 128).coerceIn(0, 255).toByte()
+                        }
+                        processWaveform(waveBytes)
+                        computeSimpleDft(pcm16, read, fftBytes)
+                        processFft(fftBytes)
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+        } catch (e: Exception) {
+            statusText = "Audio Err: ${e.javaClass.simpleName}"
+        }
+    }
+
+    private fun computeSimpleDft(pcm: ShortArray, len: Int, outFft: ByteArray) {
+        val bins = outFft.size / 2
+        val n = minOf(len, 512)
+        for (k in 1 until bins) {
+            var re = 0f
+            var im = 0f
+            val freq = (2.0 * PI * k / n).toFloat()
+            for (i in 0 until n step 2) {
+                val sample = pcm[i] / 32768f
+                re += sample * cos(freq * i)
+                im -= sample * sin(freq * i)
+            }
+            outFft[2 * k] = (re * 24f).toInt().coerceIn(-127, 127).toByte()
+            outFft[2 * k + 1] = (im * 24f).toInt().coerceIn(-127, 127).toByte()
+        }
+    }
+
     fun stop() {
         callbackActive = false
+        micRunning = false
+        try {
+            micThread?.join(150)
+        } catch (_: Exception) {
+        }
+        micThread = null
+        try {
+            micRecord?.stop()
+            micRecord?.release()
+        } catch (_: Exception) {
+        }
+        micRecord = null
+
         try {
             visualizer?.enabled = false
             visualizer?.release()
@@ -111,10 +193,10 @@ class AudioEngine {
             prevMagnitudes = FloatArray(n)
         }
 
-        var subBassSum = 0f   // ~20 - 85 Hz (sub kick body)
-        var punchSum = 0f     // ~85 - 220 Hz (kick punch & bass transients)
-        var midSum = 0f       // ~220 - 2000 Hz (vocals, synths, guitars)
-        var highSum = 0f      // ~2000 - 12000 Hz (hi-hats, cymbals, air)
+        var subBassSum = 0f
+        var punchSum = 0f
+        var midSum = 0f
+        var highSum = 0f
 
         var subBassFlux = 0f
         var punchFlux = 0f
@@ -145,6 +227,21 @@ class AudioEngine {
                 i <= 150 -> {
                     highSum += rawMag
                 }
+            }
+        }
+
+        // If Visualizer(0) succeeds in attaching on Android TV but returns pure silence (e.g. HDMI bitstream passthrough),
+        // automatically switch to Mic Fallback after ~2 seconds of dead-zero signal while music is playing.
+        if (visualizer != null && !micRunning) {
+            val totalEnergy = subBassSum + punchSum + midSum + highSum
+            if (totalEnergy < 0.001f) {
+                zeroSignalFrames++
+                if (zeroSignalFrames > 90) {
+                    statusText = "Mic Fallback"
+                    startMicFallback()
+                }
+            } else {
+                zeroSignalFrames = 0
             }
         }
 
