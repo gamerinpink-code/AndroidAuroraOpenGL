@@ -1,9 +1,7 @@
 package com.aom.auroravisualiser
 
-import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -23,8 +21,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import com.aom.auroravisualiser.audio.AudioEngine
 import com.aom.auroravisualiser.gl.AuroraGLSurfaceView
 import com.aom.auroravisualiser.gl.Presets
@@ -38,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioEngine: AudioEngine
     private lateinit var glView: AuroraGLSurfaceView
     private lateinit var hudLabel: TextView
+    private lateinit var noAudioBanner: TextView
     private lateinit var nowPlayingCard: LinearLayout
     private lateinit var albumArtView: ImageView
     private lateinit var trackTitleView: TextView
@@ -49,14 +46,19 @@ class MainActivity : AppCompatActivity() {
     private var paletteIdx = 0
     private var gainValue = 1.0f
 
-    // Gain steps cycled with the OK / Center button
     private val gainSteps = floatArrayOf(0.6f, 1.0f, 1.4f, 2.0f, 2.8f, 3.6f)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        audioEngine = AudioEngine()
+        audioEngine = AudioEngine { isSilent ->
+            mainHandler.post {
+                if (!::noAudioBanner.isInitialized) return@post
+                noAudioBanner.animate().cancel()
+                noAudioBanner.animate().alpha(if (isSilent) 1f else 0f).setDuration(300).start()
+            }
+        }
         glView = AuroraGLSurfaceView(this, audioEngine)
 
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
@@ -69,10 +71,24 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 setColor(Color.argb(175, 10, 12, 18))
                 cornerRadius = 18f
-                setStroke(2, Color.argb(90, 255, 255, 255))
             }
             setPadding(36, 22, 36, 22)
             textSize = 17f
+            alpha = 0f
+        }
+
+        // Clean borderless "No audio detected" popup (replaces microphone fallback)
+        noAudioBanner = TextView(this).apply {
+            text = "NO AUDIO DETECTED"
+            setTextColor(Color.argb(230, 255, 255, 255))
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            background = GradientDrawable().apply {
+                setColor(Color.argb(180, 0, 0, 0))
+                cornerRadius = 20f
+            }
+            setPadding(40, 20, 40, 20)
             alpha = 0f
         }
 
@@ -113,13 +129,13 @@ class MainActivity : AppCompatActivity() {
             addView(trackArtistView)
         }
 
+        // Border removed from Now Playing card
         nowPlayingCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.argb(195, 8, 10, 16))
+                setColor(Color.argb(190, 0, 0, 0))
                 cornerRadius = 22f
-                setStroke(2, Color.argb(115, 80, 240, 200))
             }
             setPadding(24, 18, 36, 18)
             alpha = 0f
@@ -144,6 +160,11 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 setMargins(48, 44, 48, 0)
             })
+            addView(noAudioBanner, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ))
             addView(hudLabel, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -161,7 +182,8 @@ class MainActivity : AppCompatActivity() {
         }
         NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
 
-        ensurePermissions()
+        audioEngine.start()
+        promptNotificationAccessIfNeeded()
     }
 
     private fun showNowPlayingBanner(track: TrackInfo) {
@@ -192,18 +214,6 @@ class MainActivity : AppCompatActivity() {
         return enabledListeners.contains(cn)
     }
 
-    private fun ensurePermissions() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            == PackageManager.PERMISSION_GRANTED
-        ) {
-            audioEngine.start()
-            promptNotificationAccessIfNeeded()
-        } else {
-            // Request RECORD_AUDIO first WITHOUT immediately launching Settings over the dialog!
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-        }
-    }
-
     private fun promptNotificationAccessIfNeeded() {
         if (!isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)) {
             prefs.edit().putBoolean("prompted_notif_access", true).apply()
@@ -222,17 +232,6 @@ class MainActivity : AppCompatActivity() {
         audioEngine.gain = gainValue
         prefs.edit().putFloat("audio_gain", gainValue).apply()
         applySelection(showBanner = true)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                // Retry Visualizer binding slightly after audio focus returns from permission dialog
-                audioEngine.start()
-            }
-            promptNotificationAccessIfNeeded()
-        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -292,11 +291,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         glView.onResume()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            == PackageManager.PERMISSION_GRANTED
-        ) {
-            audioEngine.start()
-        }
+        audioEngine.start()
     }
 
     override fun onPause() {
