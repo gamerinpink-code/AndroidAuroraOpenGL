@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var albumArtView: ImageView
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
+    private lateinit var noAudioBanner: TextView
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
@@ -119,7 +120,6 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 setColor(Color.argb(195, 8, 10, 16))
                 cornerRadius = 22f
-                setStroke(2, Color.argb(115, 80, 240, 200))
             }
             setPadding(24, 18, 36, 18)
             alpha = 0f
@@ -130,6 +130,21 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
+        }
+
+        noAudioBanner = TextView(this).apply {
+            text = "NO AUDIO DETECTED"
+            setTextColor(Color.argb(235, 255, 255, 255))
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            background = GradientDrawable().apply {
+                setColor(Color.argb(190, 8, 10, 16))
+                cornerRadius = 18f
+            }
+            setPadding(40, 22, 40, 22)
+            alpha = 0f
+            visibility = View.GONE
         }
 
         val root = FrameLayout(this).apply {
@@ -151,10 +166,19 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 setMargins(48, 0, 0, 44)
             })
+            addView(noAudioBanner, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ))
         }
         setContentView(root)
 
         applySelection(showBanner = true)
+
+        audioEngine.onNoAudioStateChanged = { noAudio ->
+            runOnUiThread { setNoAudioBannerVisible(noAudio) }
+        }
 
         NowPlayingBus.listener = { track ->
             runOnUiThread { showNowPlayingBanner(track) }
@@ -162,6 +186,19 @@ class MainActivity : AppCompatActivity() {
         NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
 
         ensurePermissions()
+    }
+
+    private fun setNoAudioBannerVisible(show: Boolean) {
+        if (!::noAudioBanner.isInitialized) return
+        noAudioBanner.animate().cancel()
+        if (show) {
+            noAudioBanner.visibility = View.VISIBLE
+            noAudioBanner.animate().alpha(1f).setDuration(300).start()
+        } else {
+            noAudioBanner.animate().alpha(0f).setDuration(250).withEndAction {
+                noAudioBanner.visibility = View.GONE
+            }.start()
+        }
     }
 
     private fun showNowPlayingBanner(track: TrackInfo) {
