@@ -200,6 +200,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val palette = Presets.PALETTES[activePaletteIndex.coerceIn(0, Presets.PALETTES.lastIndex)].colors
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uResolution"), width, height)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uPhase"), phase)
+        val flowLoc = GLES30.glGetUniformLocation(program, "uFlowTime")
+        if (flowLoc >= 0) GLES30.glUniform1f(flowLoc, audioEngine.flowTime)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBass"), bass)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMid"), mid)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uHigh"), high)
@@ -229,7 +231,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val resolutionScale = (height / 1080f).coerceIn(0.6f, 2.2f)
 
         // Tactile bass camera shake offset applied across the swarm on heavy bass hits & beats
-        val shakeMag = (bass * bass * 0.022f + beat * 0.018f).coerceIn(0f, 0.045f)
+        val shakeMag = (bass * bass * 0.0055f + beat * 0.0045f).coerceIn(0f, 0.011f)
         val shakeX = (sin(phase * 31.7f) * 0.65f + cos(phase * 47.3f) * 0.35f) * shakeMag / aspect
         val shakeY = (cos(phase * 37.1f) * 0.65f + sin(phase * 53.9f) * 0.35f) * shakeMag
 
