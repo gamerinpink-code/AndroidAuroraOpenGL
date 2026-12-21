@@ -1,6 +1,7 @@
 package com.aom.auroravisualiser.audio
 
 import android.media.audiofx.Visualizer
+import android.os.SystemClock
 import kotlin.math.*
 
 class AudioEngine {
@@ -15,11 +16,10 @@ class AudioEngine {
     @Volatile var beat = 0f
     @Volatile var flowTime = 0f
 
-    // Default gain set to 1.0x (adjustable from 0.25x to 4.0x)
+    // Default gain set to 1.0x (adjustable from 0.2x to 4.0x)
     @Volatile var gain = 1.0f
 
     @Volatile var statusText = "Initializing..."
-    @Volatile var isNoAudio = false
     var onNoAudioStateChanged: ((Boolean) -> Unit)? = null
 
     val waveformBuffer = ByteArray(256) { 128.toByte() }
@@ -32,24 +32,29 @@ class AudioEngine {
     private var historyIndex = 0
     private var historyFilled = 0
 
-    // Rolling baseline for refined EMA bass detection (prevents loud tracks pinning bass at max)
-    private var bassBaseline = 0.05f
-    private var smoothedBassEnv = 0f
-
     private var prevMagnitudes = FloatArray(0)
     private var lastBeatTimeNs = 0L
     private val minBeatIntervalNs = 165_000_000L
 
-    private var lastUpdateNs = System.nanoTime()
-    private var lastFlowNs = System.nanoTime()
+    private var bassBaseline = 0.15f
+    private var smoothedBassEnv = 0f
+
     @Volatile private var callbackActive = false
-    private var silenceTimerSec = 0f
+    @Volatile private var isNoAudio = false
+    @Volatile private var lastActiveAudioMs = SystemClock.elapsedRealtime()
+    @Volatile private var lastTickNs = System.nanoTime()
+
+    private val silenceTimeoutMs = 2800L
+    private val silenceEnterThreshold = 0.0012f
+    private val silenceExitThreshold = 0.0032f
 
     fun start() {
         stop()
         callbackActive = false
-        silenceTimerSec = 0f
-        updateNoAudioState(false)
+        lastActiveAudioMs = SystemClock.elapsedRealtime()
+        lastTickNs = System.nanoTime()
+        setNoAudioState(false)
+
         try {
             val vis = Visualizer(0).apply {
                 val capSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
@@ -73,19 +78,33 @@ class AudioEngine {
             statusText = "System Audio"
         } catch (e: Exception) {
             visualizer = null
-            statusText = "No Audio Detected"
-            updateNoAudioState(true)
+            statusText = "No Audio Source"
+            setNoAudioState(true)
         }
     }
 
     fun pollIfNeeded() {
-        val now = System.nanoTime()
-        val dt = ((now - lastFlowNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
-        lastFlowNs = now
+        val nowNs = System.nanoTime()
+        val dt = ((nowNs - lastTickNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
+        lastTickNs = nowNs
 
-        // Monotonic forward-only flow accumulator for Liquid Magma
-        flowTime += dt * (0.42f + smoothedBassEnv * 1.15f)
+        // Monotonic forward flow accumulator driven smoothly by bass/mid energy
+        flowTime += dt * (0.85f + smoothedBassEnv * 1.45f + beat * 0.65f)
         if (flowTime > 6283.185f) flowTime -= 6283.185f
+
+        // Frame-independent silence check (works even if Visualizer stops firing callbacks)
+        val silentMs = SystemClock.elapsedRealtime() - lastActiveAudioMs
+        if (silentMs >= silenceTimeoutMs && !isNoAudio) {
+            setNoAudioState(true)
+            bass *= 0.90f
+            mid *= 0.90f
+            high *= 0.90f
+            beat *= 0.85f
+            for (i in 0 until 256) {
+                waveformBuffer[i] = 128.toByte()
+                fftBuffer[i] = 0.toByte()
+            }
+        }
 
         val vis = visualizer ?: return
         if (callbackActive) return
@@ -102,12 +121,10 @@ class AudioEngine {
         }
     }
 
-    private fun updateNoAudioState(noAudio: Boolean) {
-        if (isNoAudio != noAudio) {
-            isNoAudio = noAudio
-            statusText = if (noAudio) "No Audio Detected" else "System Audio"
-            onNoAudioStateChanged?.invoke(noAudio)
-        }
+    private fun setNoAudioState(silent: Boolean) {
+        if (isNoAudio == silent) return
+        isNoAudio = silent
+        onNoAudioStateChanged?.invoke(silent)
     }
 
     fun stop() {
@@ -166,20 +183,17 @@ class AudioEngine {
             }
         }
 
-        val nowNs = System.nanoTime()
-        val dt = ((nowNs - lastUpdateNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.08f)
-        lastUpdateNs = nowNs
-
-        // Silence detection: trigger "NO AUDIO DETECTED" banner after 2.5s of dead silence (no mic fallback)
         val totalEnergy = subBassSum + punchSum + midSum + highSum
-        if (totalEnergy < 0.0025f) {
-            silenceTimerSec += dt
-            if (silenceTimerSec > 2.5f) {
-                updateNoAudioState(true)
+        val nowMs = SystemClock.elapsedRealtime()
+        if (isNoAudio) {
+            if (totalEnergy >= silenceExitThreshold) {
+                lastActiveAudioMs = nowMs
+                setNoAudioState(false)
             }
         } else {
-            silenceTimerSec = 0f
-            updateNoAudioState(false)
+            if (totalEnergy >= silenceEnterThreshold) {
+                lastActiveAudioMs = nowMs
+            }
         }
 
         for (bin in 0 until 256) {
@@ -193,24 +207,17 @@ class AudioEngine {
             fftBuffer[bin] = (smoothed.coerceIn(0f, 1f) * 255f).toInt().toByte()
         }
 
-        // Refined EMA bass envelope with rolling baseline so loud tracks don't pin it
-        val instantBass = ((subBassSum * 1.15f + punchSum * 0.85f) / 8f).coerceIn(0f, 1.8f)
-        bassBaseline = bassBaseline * 0.96f + instantBass * 0.04f
-        val dynamicHit = ((instantBass - bassBaseline * 1.05f).coerceAtLeast(0f) * 1.9f).coerceIn(0f, 1.2f)
-        val targetBass = (instantBass * 0.65f + dynamicHit * 0.35f).coerceIn(0f, 1.6f)
-
-        smoothedBassEnv = if (targetBass > smoothedBassEnv) {
-            smoothedBassEnv * 0.72f + targetBass * 0.28f
-        } else {
-            smoothedBassEnv * 0.90f + targetBass * 0.10f
-        }
-
-        bass = if (targetBass > bass) bass * 0.34f + targetBass * 0.66f else bass * 0.86f + targetBass * 0.14f
-
+        val rawBass = ((subBassSum * 1.15f + punchSum * 0.85f) / 8f).coerceIn(0f, 1.8f)
         val rawMid = (midSum / 34f).coerceIn(0f, 1.8f)
         val rawHigh = (highSum / 108f).coerceIn(0f, 1.8f)
+
+        bass = if (rawBass > bass) bass * 0.30f + rawBass * 0.70f else bass * 0.85f + rawBass * 0.15f
         mid = if (rawMid > mid) mid * 0.38f + rawMid * 0.62f else mid * 0.87f + rawMid * 0.13f
         high = if (rawHigh > high) high * 0.32f + rawHigh * 0.68f else high * 0.84f + rawHigh * 0.16f
+
+        bassBaseline += (bass - bassBaseline) * 0.015f
+        val normBass = (bass / (bassBaseline + 0.18f)).coerceIn(0f, 1.8f)
+        smoothedBassEnv += (normBass - smoothedBassEnv) * 0.14f
 
         val normSubFlux = subBassFlux / 3f
         val normPunchFlux = punchFlux / 5f
@@ -227,9 +234,10 @@ class AudioEngine {
         val snareScore = computeOnsetScore(normSnareFlux, snareFluxHistory, historyFilled, 1.75f, 0.030f)
 
         val combinedOnset = maxOf(subScore * 1.15f, punchScore * 1.10f, snareScore * 0.85f)
+        val now = System.nanoTime()
 
-        if (combinedOnset > 0f && (nowNs - lastBeatTimeNs) >= minBeatIntervalNs) {
-            lastBeatTimeNs = nowNs
+        if (combinedOnset > 0f && (now - lastBeatTimeNs) >= minBeatIntervalNs) {
+            lastBeatTimeNs = now
             beat = (0.72f + combinedOnset * 0.45f).coerceIn(0.72f, 1.0f)
         } else {
             beat *= 0.80f
@@ -275,14 +283,14 @@ class AudioEngine {
 
         val waveGain = if (gain <= 1.0f) gain * 0.78f else 0.78f * sqrt(gain)
 
-        if (variance > 1.8f) {
+        if (variance > 1.2f) {
             for (i in 0 until 256) {
                 val normSample = (((raw[(i * step).coerceAtMost(raw.lastIndex)].toInt() and 0xFF) - 128) / 128f) * waveGain
                 val softLimited = tanh(normSample * 1.15f)
                 waveformBuffer[i] = (128f + softLimited * 116f).toInt().coerceIn(0, 255).toByte()
             }
         } else {
-            // Flat centered line when silent (no fake synthetic wave)
+            // Flat centered line when silent (no synthetic wave)
             for (i in 0 until 256) {
                 waveformBuffer[i] = 128.toByte()
             }

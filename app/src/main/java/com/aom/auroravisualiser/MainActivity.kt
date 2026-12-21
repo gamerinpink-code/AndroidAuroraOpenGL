@@ -38,11 +38,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioEngine: AudioEngine
     private lateinit var glView: AuroraGLSurfaceView
     private lateinit var hudLabel: TextView
+    private lateinit var noAudioBanner: TextView
     private lateinit var nowPlayingCard: LinearLayout
     private lateinit var albumArtView: ImageView
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
-    private lateinit var noAudioBanner: TextView
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
@@ -65,22 +65,43 @@ class MainActivity : AppCompatActivity() {
         gainValue = prefs.getFloat("audio_gain", 1.0f).coerceIn(0.2f, 4.0f)
         audioEngine.gain = gainValue
 
+        // Transparent, borderless HUD label with crisp drop shadow
         hudLabel = TextView(this).apply {
             setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.argb(175, 10, 12, 18))
-                cornerRadius = 18f
-                setStroke(2, Color.argb(90, 255, 255, 255))
-            }
-            setPadding(36, 22, 36, 22)
+            background = null
+            setShadowLayer(8f, 0f, 2f, Color.argb(230, 0, 0, 0))
+            setPadding(16, 12, 16, 12)
             textSize = 17f
             alpha = 0f
+        }
+
+        // Transparent, borderless centered "NO AUDIO DETECTED" banner
+        noAudioBanner = TextView(this).apply {
+            text = "NO AUDIO DETECTED"
+            setTextColor(Color.argb(220, 255, 255, 255))
+            background = null
+            setShadowLayer(10f, 0f, 2f, Color.argb(230, 0, 0, 0))
+            textSize = 19f
+            letterSpacing = 0.12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            alpha = 0f
+        }
+
+        audioEngine.onNoAudioStateChanged = { isSilent ->
+            runOnUiThread {
+                noAudioBanner.animate().cancel()
+                noAudioBanner.animate()
+                    .alpha(if (isSilent) 1f else 0f)
+                    .setDuration(400)
+                    .start()
+            }
         }
 
         albumArtView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
-                setColor(Color.argb(220, 20, 24, 36))
+                setColor(Color.argb(180, 20, 24, 36))
                 cornerRadius = 14f
             }
             clipToOutline = true
@@ -94,6 +115,7 @@ class MainActivity : AppCompatActivity() {
 
         trackTitleView = TextView(this).apply {
             setTextColor(Color.WHITE)
+            setShadowLayer(8f, 0f, 2f, Color.argb(230, 0, 0, 0))
             textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
@@ -101,7 +123,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         trackArtistView = TextView(this).apply {
-            setTextColor(Color.argb(210, 195, 225, 235))
+            setTextColor(Color.argb(230, 210, 230, 240))
+            setShadowLayer(8f, 0f, 2f, Color.argb(230, 0, 0, 0))
             textSize = 15f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -114,14 +137,12 @@ class MainActivity : AppCompatActivity() {
             addView(trackArtistView)
         }
 
+        // Transparent, borderless Now Playing overlay (auto-fades after 5 seconds)
         nowPlayingCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.argb(195, 8, 10, 16))
-                cornerRadius = 22f
-            }
-            setPadding(24, 18, 36, 18)
+            background = null
+            setPadding(8, 8, 16, 8)
             alpha = 0f
             addView(albumArtView, LinearLayout.LayoutParams(96, 96).apply {
                 marginEnd = 22
@@ -130,21 +151,6 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
-        }
-
-        noAudioBanner = TextView(this).apply {
-            text = "NO AUDIO DETECTED"
-            setTextColor(Color.argb(235, 255, 255, 255))
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
-            background = GradientDrawable().apply {
-                setColor(Color.argb(190, 8, 10, 16))
-                cornerRadius = 18f
-            }
-            setPadding(40, 22, 40, 22)
-            alpha = 0f
-            visibility = View.GONE
         }
 
         val root = FrameLayout(this).apply {
@@ -159,6 +165,11 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 setMargins(48, 44, 48, 0)
             })
+            addView(noAudioBanner, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ))
             addView(hudLabel, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -166,19 +177,8 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 setMargins(48, 0, 0, 44)
             })
-            addView(noAudioBanner, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            ))
         }
         setContentView(root)
-
-        applySelection(showBanner = true)
-
-        audioEngine.onNoAudioStateChanged = { noAudio ->
-            runOnUiThread { setNoAudioBannerVisible(noAudio) }
-        }
 
         NowPlayingBus.listener = { track ->
             runOnUiThread { showNowPlayingBanner(track) }
@@ -186,19 +186,7 @@ class MainActivity : AppCompatActivity() {
         NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
 
         ensurePermissions()
-    }
-
-    private fun setNoAudioBannerVisible(show: Boolean) {
-        if (!::noAudioBanner.isInitialized) return
-        noAudioBanner.animate().cancel()
-        if (show) {
-            noAudioBanner.visibility = View.VISIBLE
-            noAudioBanner.animate().alpha(1f).setDuration(300).start()
-        } else {
-            noAudioBanner.animate().alpha(0f).setDuration(250).withEndAction {
-                noAudioBanner.visibility = View.GONE
-            }.start()
-        }
+        applySelection(showBanner = true)
     }
 
     private fun showNowPlayingBanner(track: TrackInfo) {
@@ -236,7 +224,6 @@ class MainActivity : AppCompatActivity() {
             audioEngine.start()
             promptNotificationAccessIfNeeded()
         } else {
-            // Request RECORD_AUDIO first WITHOUT immediately launching Settings over the dialog!
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
     }
@@ -265,8 +252,8 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 101) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                // Retry Visualizer binding slightly after audio focus returns from permission dialog
                 audioEngine.start()
+                applySelection(showBanner = true)
             }
             promptNotificationAccessIfNeeded()
         }
