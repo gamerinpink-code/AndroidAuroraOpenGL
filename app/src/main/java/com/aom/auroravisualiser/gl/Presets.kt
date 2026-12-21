@@ -292,12 +292,6 @@ object Presets {
         uniform sampler2D uWaveform;
         uniform sampler2D uFft;
 
-        float hash11(float p) {
-            p = fract(p * 0.1031);
-            p *= p + 33.33;
-            return fract(p * (p + p));
-        }
-
         // Pure continuous trigonometric curl-like mist (completely free of grid cells or solid lines!)
         float silkySmoke(vec2 p, float t) {
             vec2 q = p;
@@ -310,6 +304,17 @@ object Presets {
             return clamp(0.5 + 0.45 * (w1 + w2 + w3), 0.0, 1.0);
         }
 
+        // Smoothly filtered waveform sampling to eliminate high-frequency jitter
+        float sampleSmoothWave(float x) {
+            float dx = 0.008;
+            float w = texture(uWaveform, vec2(clamp(x - dx * 2.0, 0.0, 1.0), 0.5)).r * 0.12;
+            w += texture(uWaveform, vec2(clamp(x - dx, 0.0, 1.0), 0.5)).r * 0.22;
+            w += texture(uWaveform, vec2(clamp(x, 0.0, 1.0), 0.5)).r * 0.32;
+            w += texture(uWaveform, vec2(clamp(x + dx, 0.0, 1.0), 0.5)).r * 0.22;
+            w += texture(uWaveform, vec2(clamp(x + dx * 2.0, 0.0, 1.0), 0.5)).r * 0.12;
+            return w - 0.5;
+        }
+
         void main() {
             vec2 uv = gl_FragCoord.xy / uResolution.xy;
             float aspect = uResolution.x / uResolution.y;
@@ -317,64 +322,45 @@ object Presets {
 
             // 1. Pitch-black OLED background with silky, blended diagonal smoke wisps
             vec3 col = vec3(0.0);
-            float tSmoke = uPhase * 0.28;
+            float tSmoke = uPhase * 0.26;
             vec2 smokeUv = vec2(p.x - uv.y * 0.45, uv.y * 1.35);
             float s1 = silkySmoke(smokeUv * 1.35, tSmoke);
             float s2 = silkySmoke(smokeUv * 2.15 + vec2(1.7, -0.9), -tSmoke * 0.85);
             float smokeDensity = pow(s1 * s2, 1.55) * smoothstep(0.08, 0.42, uv.y) * smoothstep(1.0, 0.28, uv.y);
 
-            float palShift = 0.5 + 0.5 * sin(uPhase * 0.22 + s1 * 3.14159);
+            float palShift = 0.5 + 0.5 * sin(uPhase * 0.20 + s1 * 3.14159);
             vec3 smokeTint = mix(uPalette[3], uPalette[2], palShift);
-            col += smokeTint * smokeDensity * (0.28 + uBass * 0.22 + uBeat * 0.14);
+            col += smokeTint * smokeDensity * (0.26 + uBass * 0.20 + uBeat * 0.12);
 
-            // 2. Crisp, razor-sharp incandescent oscilloscope filament
-            float horizonY = 0.35;
-            float edgeFade = smoothstep(0.0, 0.08, uv.x) * smoothstep(1.0, 0.92, uv.x);
-            float flankBoost = 0.65 + 1.40 * pow(abs(uv.x - 0.5) * 2.0, 1.7);
+            // 2. Gentle VSZ-style tilt applied to the oscilloscope coordinate space
+            vec2 center = vec2(0.5, 0.46);
+            vec2 rel = uv - center;
+            float tiltAngle = sin(uPhase * 0.35) * 0.075 + cos(uPhase * 0.21) * 0.03;
+            float ca = cos(tiltAngle);
+            float sa = sin(tiltAngle);
+            vec2 ruv = vec2(rel.x * ca - rel.y * sa, rel.x * sa + rel.y * ca) + center;
 
-            float pcm = texture(uWaveform, vec2(uv.x, 0.5)).r - 0.5;
-            float symX = abs(uv.x - 0.5) * 1.9;
-            float fftMag = texture(uFft, vec2(clamp(symX, 0.01, 0.96), 0.5)).r;
+            float edgeFade = smoothstep(0.02, 0.12, ruv.x) * smoothstep(0.98, 0.88, ruv.x);
+            float pcm = sampleSmoothWave(ruv.x);
 
-            // Crisp vertical oscilloscope needles rising off the beam
-            float fineWave = texture(uWaveform, vec2(fract(uv.x * 3.0 + uPhase * 0.04), 0.5)).r - 0.5;
-            float spikeJitter = hash11(floor(uv.x * 380.0) + floor(uPhase * 24.0) * 0.13);
-            float spikeHeight = (abs(pcm) * 0.26 + fftMag * 0.21 + abs(fineWave) * 0.13)
-                              * flankBoost * (0.55 + spikeJitter * 0.90) * (0.65 + uBass * 0.50 + uBeat * 0.35);
+            // Smooth, weighted beam displacement (no frantic jitter)
+            float waveAmp = 0.22 + uBass * 0.10 + uBeat * 0.05;
+            float beamY = center.y + pcm * waveAmp * edgeFade;
+            float dy = ruv.y - beamY;
 
-            float beamY = horizonY + pcm * 0.080 * edgeFade;
-            float dy = uv.y - beamY;
+            // Thick, plush incandescent filament core + silky outer aura (no ghost reflections!)
+            float thickness = 0.0085 + uBass * 0.0035 + uBeat * 0.0025;
+            float coreBeam = smoothstep(thickness, thickness * 0.15, abs(dy)) * edgeFade;
+            float midGlow = exp(-abs(dy) * (34.0 - uBass * 6.0)) * edgeFade;
+            float outerAura = exp(-abs(dy) * (12.0 - uBass * 2.5)) * edgeFade;
 
-            // Tight, sharp core line + controlled tight halo (less blurry!)
-            float coreBeam = smoothstep(0.0065 + uBeat * 0.002, 0.0008, abs(dy)) * edgeFade;
-            float tightGlow = exp(-abs(dy) * (46.0 - uBass * 10.0)) * edgeFade;
+            vec3 outerGlowCol = mix(uPalette[1], uPalette[2], clamp(abs(ruv.x - 0.5) * 1.6 + palShift * 0.35, 0.0, 1.0));
+            vec3 hotCoreCol = mix(uPalette[1], vec3(1.0, 0.98, 0.94), 0.78);
 
-            float inSpike = step(0.0, dy) * smoothstep(spikeHeight + 0.008, 0.0, dy);
-            float needleMod = smoothstep(0.25, 0.95, 0.5 + 0.5 * sin(uv.x * 280.0 + pcm * 18.0 + uPhase * 3.0));
-            float upwardSpikes = inSpike * needleMod * smoothstep(0.0, 0.04, uv.x) * smoothstep(1.0, 0.96, uv.x);
+            col += outerGlowCol * (outerAura * (0.42 + uBass * 0.25) + midGlow * (0.78 + uBeat * 0.30));
+            col += hotCoreCol * coreBeam * (1.45 + uBeat * 0.45);
 
-            // 2 crisp perspective wave reflections beneath the main filament
-            float fgFloor = 0.0;
-            if (uv.y < horizonY + 0.01) {
-                for (int layer = 0; layer < 2; layer++) {
-                    float fl = float(layer);
-                    float tLayer = (fl + 0.65) / 2.2;
-                    float rowY = horizonY - pow(tLayer, 1.35) * 0.22;
-                    float wSample = texture(uWaveform, vec2(fract(uv.x * (1.15 + fl * 0.2) + fl * 0.23), 0.5)).r - 0.5;
-                    float strandY = rowY + wSample * 0.028 * (0.5 + uBass * 0.55) * edgeFade;
-                    float strandDist = abs(uv.y - strandY);
-                    fgFloor += exp(-strandDist * (175.0 - fl * 25.0)) * (0.68 - fl * 0.25) * edgeFade;
-                }
-            }
-
-            vec3 outerGlowCol = mix(uPalette[1], uPalette[2], clamp(abs(uv.x - 0.5) * 1.8 + palShift * 0.35, 0.0, 1.0));
-            vec3 hotCoreCol = mix(uPalette[1], vec3(1.0, 0.97, 0.90), 0.85);
-
-            col += outerGlowCol * (tightGlow * (0.85 + uBeat * 0.35) + upwardSpikes * (0.82 + uHigh * 0.45));
-            col += mix(uPalette[2], uPalette[1], 0.55) * fgFloor * (0.52 + uBass * 0.40);
-            col += hotCoreCol * coreBeam * (1.65 + uBeat * 0.50);
-
-            col = col / (1.0 + col * 0.24);
+            col = col / (1.0 + col * 0.22);
             fragColor = vec4(col, 1.0);
         }
     """
