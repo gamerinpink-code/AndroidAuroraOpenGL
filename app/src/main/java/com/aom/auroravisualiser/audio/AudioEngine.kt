@@ -16,7 +16,6 @@ class AudioEngine {
     @Volatile var beat = 0f
     @Volatile var flowTime = 0f
 
-    // Default gain set to 1.0x (adjustable from 0.2x to 4.0x)
     @Volatile var gain = 1.0f
 
     @Volatile var statusText = "Initializing..."
@@ -88,11 +87,9 @@ class AudioEngine {
         val dt = ((nowNs - lastTickNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
         lastTickNs = nowNs
 
-        // Monotonic forward flow accumulator driven smoothly by bass/mid energy
         flowTime += dt * (0.85f + smoothedBassEnv * 1.45f + beat * 0.65f)
         if (flowTime > 6283.185f) flowTime -= 6283.185f
 
-        // Frame-independent silence check (works even if Visualizer stops firing callbacks)
         val silentMs = SystemClock.elapsedRealtime() - lastActiveAudioMs
         if (silentMs >= silenceTimeoutMs && !isNoAudio) {
             setNoAudioState(true)
@@ -290,7 +287,6 @@ class AudioEngine {
                 waveformBuffer[i] = (128f + softLimited * 116f).toInt().coerceIn(0, 255).toByte()
             }
         } else {
-            // Flat centered line when silent (no synthetic wave)
             for (i in 0 until 256) {
                 waveformBuffer[i] = 128.toByte()
             }

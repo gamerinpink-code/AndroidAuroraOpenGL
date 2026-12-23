@@ -43,15 +43,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var albumArtView: ImageView
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
+    private lateinit var splashOverlay: FrameLayout
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
     private var presetIdx = 0
     private var paletteIdx = 0
     private var gainValue = 1.0f
+    private var slideshowEnabled = false
+    private var longPressHandled = false
 
-    // Gain steps cycled with the OK / Center button
+    // Gain steps cycled with short press of OK / Center button
     private val gainSteps = floatArrayOf(0.6f, 1.0f, 1.4f, 2.0f, 2.8f, 3.6f)
+    private val slideshowIntervalMs = 120_000L // 2 minutes
+
+    private val slideshowRunnable = object : Runnable {
+        override fun run() {
+            if (slideshowEnabled) {
+                presetIdx = (presetIdx + 1) % Presets.ALL.size
+                paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
+                applySelection(showBanner = true)
+                mainHandler.postDelayed(this, slideshowIntervalMs)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +78,7 @@ class MainActivity : AppCompatActivity() {
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
         paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
         gainValue = prefs.getFloat("audio_gain", 1.0f).coerceIn(0.2f, 4.0f)
+        slideshowEnabled = prefs.getBoolean("slideshow_enabled", false)
         audioEngine.gain = gainValue
 
         // Transparent, borderless HUD label with crisp drop shadow
@@ -153,6 +169,41 @@ class MainActivity : AppCompatActivity() {
             ))
         }
 
+        // Sleek, dark OLED AoM Splash Screen (1.8 seconds on launch)
+        val aomTitle = TextView(this).apply {
+            text = "AoM"
+            setTextColor(Color.WHITE)
+            textSize = 72f
+            letterSpacing = 0.22f
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setShadowLayer(28f, 0f, 0f, Color.argb(220, 180, 70, 255))
+        }
+        val aomSub = TextView(this).apply {
+            text = "AURORA VISUALISER"
+            setTextColor(Color.argb(185, 220, 200, 255))
+            textSize = 14f
+            letterSpacing = 0.45f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 0)
+        }
+        val splashColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            addView(aomTitle)
+            addView(aomSub)
+        }
+        splashOverlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            alpha = 1f
+            addView(splashColumn, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ))
+        }
+
         val root = FrameLayout(this).apply {
             addView(glView, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -177,6 +228,10 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 setMargins(48, 0, 0, 44)
             })
+            addView(splashOverlay, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
         }
         setContentView(root)
 
@@ -186,7 +241,23 @@ class MainActivity : AppCompatActivity() {
         NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
 
         ensurePermissions()
-        applySelection(showBanner = true)
+        applySelection(showBanner = false)
+
+        // Smoothly fade out the AoM splash screen after 1.8s
+        mainHandler.postDelayed({
+            splashOverlay.animate()
+                .alpha(0f)
+                .setDuration(600)
+                .withEndAction {
+                    splashOverlay.visibility = View.GONE
+                    applySelection(showBanner = true)
+                }
+                .start()
+        }, 1800L)
+
+        if (slideshowEnabled) {
+            mainHandler.postDelayed(slideshowRunnable, slideshowIntervalMs)
+        }
     }
 
     private fun showNowPlayingBanner(track: TrackInfo) {
@@ -236,7 +307,7 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 } catch (_: Exception) {
                 }
-            }, 650L)
+            }, 2400L)
         }
     }
 
@@ -245,6 +316,16 @@ class MainActivity : AppCompatActivity() {
         gainValue = nextStep
         audioEngine.gain = gainValue
         prefs.edit().putFloat("audio_gain", gainValue).apply()
+        applySelection(showBanner = true)
+    }
+
+    private fun toggleSlideshow() {
+        slideshowEnabled = !slideshowEnabled
+        prefs.edit().putBoolean("slideshow_enabled", slideshowEnabled).apply()
+        mainHandler.removeCallbacks(slideshowRunnable)
+        if (slideshowEnabled) {
+            mainHandler.postDelayed(slideshowRunnable, slideshowIntervalMs)
+        }
         applySelection(showBanner = true)
     }
 
@@ -287,11 +368,34 @@ class MainActivity : AppCompatActivity() {
             }
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER -> {
-                cycleGain()
+                if (event?.repeatCount == 0) {
+                    longPressHandled = false
+                    event.startTracking()
+                }
                 return true
             }
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            longPressHandled = true
+            toggleSlideshow()
+            return true
+        }
+        return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (!longPressHandled) {
+                cycleGain()
+            }
+            longPressHandled = false
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun applySelection(showBanner: Boolean) {
@@ -303,13 +407,14 @@ class MainActivity : AppCompatActivity() {
             val pName = Presets.ALL[presetIdx].name
             val cName = Presets.PALETTES[paletteIdx].name
             val gainStr = String.format(Locale.US, "%.1fx", gainValue)
+            val slideStr = if (slideshowEnabled) "Auto-Cycle: ON" else "Auto-Cycle: OFF"
 
             hudLabel.text =
-                "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  (${audioEngine.statusText})\n" +
-                "\u25C0 \u25B6 Preset   \u25B2 \u25BC Color   OK Cycle Gain"
+                "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  \u2022  $slideStr  (${audioEngine.statusText})\n" +
+                "\u25C0 \u25B6 Preset   \u25B2 \u25BC Color   OK Cycle Gain   Hold OK Auto-Cycle"
             hudLabel.animate().cancel()
             hudLabel.alpha = 1f
-            hudLabel.animate().alpha(0f).setStartDelay(2800).setDuration(500).start()
+            hudLabel.animate().alpha(0f).setStartDelay(3000).setDuration(500).start()
         }
     }
 
@@ -320,6 +425,10 @@ class MainActivity : AppCompatActivity() {
             == PackageManager.PERMISSION_GRANTED
         ) {
             audioEngine.start()
+        }
+        if (slideshowEnabled) {
+            mainHandler.removeCallbacks(slideshowRunnable)
+            mainHandler.postDelayed(slideshowRunnable, slideshowIntervalMs)
         }
     }
 

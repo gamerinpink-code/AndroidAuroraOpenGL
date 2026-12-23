@@ -18,7 +18,6 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         private const val FIREFLY_COUNT = 165
         private const val FIREFLY_TRAIL_STEPS = 8
         private const val TOTAL_FIREFLY_POINTS = FIREFLY_COUNT * FIREFLY_TRAIL_STEPS
-        // Attributes per vertex: x, y, size, alpha, colorMix
         private const val FLOATS_PER_FIREFLY_VERTEX = 5
     }
 
@@ -54,7 +53,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val x = Random.nextFloat() * 1.8f - 0.9f
         val y = Random.nextFloat() * 1.8f - 0.9f
         val angle = Random.nextFloat() * PI.toFloat() * 2f
-        val depth = 0.45f + Random.nextFloat() * 1.05f // Foreground pops larger & faster
+        val depth = 0.45f + Random.nextFloat() * 1.05f
         val speed = (0.10f + Random.nextFloat() * 0.16f) * depth
         FireflyParticle(
             x = x,
@@ -226,7 +225,6 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.5f)
         val resolutionScale = (height / 1080f).coerceIn(0.6f, 2.2f)
 
-        // Subtle, tactile bass camera shake
         val shakeMag = (bass * bass * 0.008f + beat * 0.009f).coerceIn(0f, 0.018f)
         val shakeX = (sin(phase * 31.7f) * 0.65f + cos(phase * 47.3f) * 0.35f) * shakeMag / aspect
         val shakeY = (cos(phase * 37.1f) * 0.65f + sin(phase * 53.9f) * 0.35f) * shakeMag
@@ -243,7 +241,6 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             val f = fireflies[i]
             val bandEnergy = (audioEngine.fftBuffer[f.freqBand].toInt() and 0xFF) / 255f
 
-            // Energetic swirl & beat-triggered burst so it feels alive, not a screensaver
             f.phase = (f.phase + dt * f.blinkSpeed * (0.85f + smoothedTempoEnergy * 1.45f)) % (PI.toFloat() * 2f)
             val swirl = sin(f.phase * 1.5f + i * 0.41f) * 1.85f + cos(phase * 0.75f + i) * 1.15f
             val angle = atan2(f.vy, f.vx) + swirl * dt * (1.2f + smoothedTempoEnergy * 2.2f)
