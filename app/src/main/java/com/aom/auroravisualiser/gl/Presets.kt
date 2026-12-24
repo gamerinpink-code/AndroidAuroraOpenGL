@@ -14,7 +14,7 @@ object Presets {
 
     const val FIREFLY_VERTEX_SHADER = """#version 300 es
         layout(location = 0) in vec2 aPos;
-        layout(location = 1) in vec3 aMeta;
+        layout(location = 1) in vec3 aMeta; // x = pointSize, y = alpha, z = colorMix
         out float vAlpha;
         out float vColorMix;
         void main() {
@@ -50,6 +50,7 @@ object Presets {
         }
     """
 
+    // 32 OLED-friendly color palettes (Pure Monochrome removed)
     val PALETTES = listOf(
         ColorPalette("Northern Lights", floatArrayOf(0.01f,0.02f,0.04f, 0.00f,0.96f,0.62f, 0.10f,0.65f,1.00f, 0.65f,0.15f,0.95f)),
         ColorPalette("Natflix Violet",  floatArrayOf(0.02f,0.00f,0.04f, 0.72f,0.12f,0.98f, 0.95f,0.20f,0.65f, 0.25f,0.08f,0.60f)),
@@ -85,6 +86,7 @@ object Presets {
         ColorPalette("Biolume Sea",     floatArrayOf(0.00f,0.01f,0.03f, 0.00f,0.98f,0.92f, 0.12f,0.48f,1.00f, 0.42f,0.95f,0.68f))
     )
 
+    // 10 presets (reverted cleanly to v4 baseline)
     val ALL = listOf(
         VisualPreset("Aurora Borealis", AURORA_SHADER),
         VisualPreset("3D Rain & Splashes", RAIN_SHADER),
@@ -95,7 +97,7 @@ object Presets {
         VisualPreset("Cyber Grid Horizon", CYBER_GRID_SHADER),
         VisualPreset("Liquid Magma", LIQUID_MAGMA_SHADER),
         VisualPreset("Eclipse Flare", ECLIPSE_FLARE_SHADER),
-        VisualPreset("Neon City", NEON_CITY_SHADER)
+        VisualPreset("Neon Traffic", NEON_TRAFFIC_SHADER)
     )
 
     // 1. Aurora Borealis
@@ -364,7 +366,7 @@ object Presets {
         }
     """
 
-    // 4. Fireflies Meadow Backdrop (Low-key nocturnal rolling hills, swaying grass & moon glow)
+    // 4. Fireflies Meadow Backdrop
     private const val FIREFLIES_BACKDROP_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -381,57 +383,27 @@ object Presets {
 
         void main() {
             vec2 screenUv = gl_FragCoord.xy / uResolution.xy;
-            float aspect = uResolution.x / uResolution.y;
+            float horizonGlow = 1.0 - smoothstep(0.0, 0.44, screenUv.y);
+            vec3 col = uPalette[0] * (0.10 + horizonGlow * 0.26)
+                     + uPalette[3] * horizonGlow * (0.04 + uBass * 0.08 + uBeat * 0.08);
 
-            // Deep OLED nocturnal sky
-            vec3 col = uPalette[0] * (0.04 + (1.0 - screenUv.y) * 0.07);
-
-            // Soft distant moon & low-key atmospheric glow in upper right
-            vec2 moonPos = vec2(0.76 * aspect, 0.72);
-            vec2 p = vec2(screenUv.x * aspect, screenUv.y);
-            float moonDist = length(p - moonPos);
-            float moonDisc = 1.0 - smoothstep(0.036, 0.040, moonDist);
-            float moonHalo = exp(-moonDist * 4.5) * 0.08;
-            col += mix(uPalette[2], vec3(0.85, 0.90, 1.0), 0.6) * (moonDisc * 0.35 + moonHalo);
-
-            // Far rolling hill silhouette (< 10% brightness)
-            float hillFar = 0.19 + sin(screenUv.x * 4.2 + 0.6) * 0.045 + cos(screenUv.x * 8.5) * 0.015;
-            if (screenUv.y < hillFar) {
-                float rim = exp(-(hillFar - screenUv.y) * 55.0) * 0.06;
-                col = uPalette[0] * 0.05 + uPalette[3] * rim;
-            }
-
-            // Near rolling hill silhouette with swaying grass blades
-            float hillNear = 0.11 + sin(screenUv.x * 5.8 - 1.2) * 0.032 + cos(screenUv.x * 11.2) * 0.012;
-            float bladeWave = sin(screenUv.x * aspect * 95.0 + sin(uPhase * 1.1 + screenUv.x * 12.0) * 0.6);
-            float grassHeight = max(0.0, bladeWave) * 0.028 * (0.85 + 0.15 * sin(screenUv.x * 23.0));
-            if (screenUv.y < hillNear + grassHeight) {
-                float depthShade = smoothstep(0.0, hillNear, screenUv.y);
-                col = uPalette[0] * (0.015 + depthShade * 0.025);
-            }
-
-            // Faint horizon mist separating foreground & hills
-            float mist = exp(-abs(screenUv.y - hillFar) * 20.0) * (0.04 + uBass * 0.025);
-            col += uPalette[3] * mist;
-
-            // Subtle ambient drifting sparkles
-            vec2 dustUv = vec2(screenUv.x * aspect * 14.0, screenUv.y * 14.0 - uPhase * 0.55);
+            vec2 dustUv = vec2(screenUv.x * (uResolution.x / uResolution.y) * 14.0, screenUv.y * 14.0 - uPhase * 0.55);
             vec2 dustId = floor(dustUv);
             vec2 dustF = fract(dustUv) - 0.5;
             float rnd = hash12(dustId);
-            if (rnd > 0.78) {
+            if (rnd > 0.74) {
                 vec2 offset = vec2(sin(uPhase * 1.6 + rnd * 20.0), cos(uPhase * 1.3 + rnd * 14.0)) * 0.28;
                 float d = length(dustF - offset);
                 float sparklePulse = pow(0.5 + 0.5 * sin(uPhase * 3.4 + rnd * 40.0), 2.5);
-                float star = (1.0 - smoothstep(0.0, 0.085, d)) * sparklePulse * (0.20 + uBeat * 0.65 + uHigh * 0.45);
-                col += mix(uPalette[2], uPalette[1], fract(rnd * 7.3)) * star * smoothstep(0.06, 0.24, screenUv.y);
+                float star = (1.0 - smoothstep(0.0, 0.095, d)) * sparklePulse * (0.28 + uBeat * 0.90 + uHigh * 0.55);
+                col += mix(uPalette[2], uPalette[1], fract(rnd * 7.3)) * star;
             }
 
             fragColor = vec4(col, 1.0);
         }
     """
 
-    // 5. Stardust Warp (3/4 rear chase angle Star Trek ship, layered 2.5D shading, GPU-guarded SDF!)
+    // 5. Stardust Warp
     private const val STARDUST_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -458,17 +430,12 @@ object Presets {
             return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
         }
 
-        // 3/4 rear-above chase silhouette pitched forward into the warp tunnel
         float shipSdf(vec2 p) {
             vec2 sym = vec2(abs(p.x), p.y);
-            // Foreshortened saucer pitched forward into screen depth
-            float saucer = length((p - vec2(0.0, 0.036)) * vec2(0.84, 2.35)) - 0.056;
-            // Engineering hull receding down-forward below saucer
-            float hull = sdRoundBox(p - vec2(0.0, -0.008), vec2(0.013, 0.028), 0.006);
-            // Angled pylons sweeping out & upward to twin nacelles
-            float pylon = sdSegment(sym, vec2(0.010, -0.016), vec2(0.050, 0.008)) - 0.0036;
-            // Twin warp nacelles foreshortened slightly toward vanishing point
-            float nacelle = sdRoundBox(sym - vec2(0.052, -0.002), vec2(0.0075, 0.030), 0.004);
+            float saucer = length((p - vec2(0.0, 0.042)) * vec2(0.92, 1.42)) - 0.056;
+            float hull = sdRoundBox(p - vec2(0.0, -0.018), vec2(0.011, 0.036), 0.005);
+            float pylon = sdSegment(sym, vec2(0.010, -0.032), vec2(0.054, -0.008)) - 0.0032;
+            float nacelle = sdRoundBox(sym - vec2(0.056, -0.026), vec2(0.006, 0.038), 0.003);
             return min(min(saucer, hull), min(pylon, nacelle));
         }
 
@@ -481,9 +448,8 @@ object Presets {
             vec2 radialDir = (r > 0.0001) ? (warpOrigin / r) : vec2(0.0, 1.0);
             vec2 tangentDir = vec2(-radialDir.y, radialDir.x);
 
-            vec3 col = uPalette[0] * 0.16 + uPalette[3] * exp(-r * 3.4) * (0.06 + uBass * 0.09);
+            vec3 col = uPalette[0] * 0.18 + uPalette[3] * exp(-r * 3.4) * (0.06 + uBass * 0.09);
 
-            // 5 fast starfield warp layers
             for (int layer = 0; layer < 5; layer++) {
                 float fl = float(layer);
                 float depth = fract(fl * 0.20 + uFlowTime * 0.32);
@@ -512,58 +478,51 @@ object Presets {
                 }
             }
 
-            // Guarded ship evaluation (runs normal/shading math only inside bounding box -> zero lag!)
-            vec2 sp = uv - (sway + vec2(0.0, -0.04 + sin(uPhase * 0.65) * 0.01));
-            float bank = sin(uPhase * 0.42) * 0.16;
+            vec2 sp = uv - (sway + vec2(0.0, -0.02 + sin(uPhase * 0.65) * 0.01));
+            float bank = sin(uPhase * 0.42) * 0.18;
             float cs = cos(bank), sn = sin(bank);
             sp = vec2(sp.x * cs - sp.y * sn, sp.x * sn + sp.y * cs);
-            sp *= (1.0 + uBass * 0.09 + uBeat * 0.07);
+            sp *= (1.0 + uBass * 0.10 + uBeat * 0.08);
 
-            if (length(sp) < 0.13) {
-                float d = shipSdf(sp);
-                float hullMask = 1.0 - smoothstep(-0.0014, 0.0016, d);
-                float hullRim = 1.0 - smoothstep(0.0, 0.0028, abs(d));
-                float aura = exp(-max(d, 0.0) * 44.0);
+            float d = shipSdf(sp);
+            float hullMask = 1.0 - smoothstep(-0.0015, 0.0018, d);
+            float hullRim = 1.0 - smoothstep(0.0, 0.0032, abs(d));
+            float aura = exp(-max(d, 0.0) * 42.0);
 
-                float e = 0.0038;
-                vec2 grad = vec2(shipSdf(sp + vec2(e, 0.0)) - d, shipSdf(sp + vec2(0.0, e)) - d) / e;
-                vec3 normal = normalize(vec3(-grad * 1.1, 1.0));
-                vec3 lightDir = normalize(vec3(sin(uPhase * 0.5) * 0.45, 0.65, 0.80));
-                float diff = clamp(dot(normal, lightDir), 0.18, 1.0);
-                float spec = pow(clamp(dot(reflect(-lightDir, normal), vec3(0.0, 0.0, 1.0)), 0.0, 1.0), 22.0);
+            float e = 0.004;
+            vec2 grad = vec2(shipSdf(sp + vec2(e, 0.0)) - d, shipSdf(sp + vec2(0.0, e)) - d) / e;
+            vec3 normal = normalize(vec3(-grad * 0.85, 1.0));
+            vec3 lightDir = normalize(vec3(sin(uPhase * 0.5) * 0.5, 0.65, 0.75));
+            float diff = clamp(dot(normal, lightDir), 0.15, 1.0);
+            float spec = pow(clamp(dot(reflect(-lightDir, normal), vec3(0.0, 0.0, 1.0)), 0.0, 1.0), 18.0);
 
-                // Layered 2.5D saucer dome curvature & rear impulse deck
-                float saucerDist = length((sp - vec2(0.0, 0.036)) * vec2(0.84, 2.35));
-                float domeShade = smoothstep(0.056, 0.0, saucerDist) * 0.42;
-                float bridgeGlow = 1.0 - smoothstep(0.0, 0.011, saucerDist);
+            float saucerDist = length((sp - vec2(0.0, 0.042)) * vec2(0.92, 1.42));
+            float domeShade = smoothstep(0.056, 0.0, saucerDist) * 0.35;
+            float bridgeGlow = 1.0 - smoothstep(0.0, 0.011, saucerDist);
 
-                vec2 sym = vec2(abs(sp.x), sp.y);
-                // Twin nacelle rear glowing Bussard/warp exhaust cones
-                float nacelleEnd = 1.0 - smoothstep(0.0, 0.009, length((sym - vec2(0.052, -0.026)) * vec2(1.0, 1.4)));
-                float grille = 1.0 - smoothstep(0.0, 0.003, sdRoundBox(sym - vec2(0.052, 0.002), vec2(0.0022, 0.022), 0.001));
+            vec2 sym = vec2(abs(sp.x), sp.y);
+            float grille = 1.0 - smoothstep(0.0, 0.003, sdRoundBox(sym - vec2(0.056, -0.022), vec2(0.0018, 0.028), 0.001));
+            vec2 exhaustP = sym - vec2(0.056, -0.064);
+            float warpTrail = exp(-max(-exhaustP.y, 0.0) * (18.0 - uBass * 6.0))
+                            * exp(-abs(exhaustP.x) * 95.0)
+                            * step(exhaustP.y, 0.004);
+            vec2 impulseP = sp - vec2(0.0, -0.054);
+            float impulseTrail = exp(-max(-impulseP.y, 0.0) * (26.0 - uBeat * 8.0))
+                               * exp(-abs(impulseP.x) * 85.0)
+                               * step(impulseP.y, 0.004);
 
-                vec2 exhaustP = sym - vec2(0.052, -0.032);
-                float warpTrail = exp(-max(-exhaustP.y, 0.0) * (20.0 - uBass * 7.0))
-                                * exp(-abs(exhaustP.x) * 90.0)
-                                * step(exhaustP.y, 0.004);
-                vec2 impulseP = sp - vec2(0.0, -0.034);
-                float impulseTrail = exp(-max(-impulseP.y, 0.0) * (28.0 - uBeat * 9.0))
-                                   * exp(-abs(impulseP.x) * 80.0)
-                                   * step(impulseP.y, 0.004);
+            vec3 hullTint = mix(vec3(0.14, 0.18, 0.25), uPalette[2], 0.28 + uBeat * 0.18);
+            vec3 engineCol = mix(uPalette[1], uPalette[3], 0.35 + 0.35 * sin(uPhase * 2.0));
 
-                vec3 hullTint = mix(vec3(0.16, 0.20, 0.28), uPalette[2], 0.28 + uBeat * 0.16);
-                vec3 engineCol = mix(uPalette[1], uPalette[3], 0.35 + 0.35 * sin(uPhase * 2.0));
+            col *= (1.0 - hullMask * 0.90);
+            col += mix(engineCol, vec3(1.0), 0.45) * (warpTrail * (0.95 + uBass * 0.65 + uBeat * 0.5) + impulseTrail * (0.8 + uBeat * 0.45));
+            col += uPalette[2] * aura * (0.28 + uBeat * 0.35);
 
-                col *= (1.0 - hullMask * 0.92);
-                col += mix(engineCol, vec3(1.0), 0.45) * (warpTrail * (1.05 + uBass * 0.65 + uBeat * 0.5) + impulseTrail * (0.85 + uBeat * 0.45));
-                col += uPalette[2] * aura * (0.28 + uBeat * 0.32);
-
-                vec3 shadedHull = hullTint * (diff + domeShade) + vec3(0.88, 0.94, 1.0) * spec * 0.65;
-                col += shadedHull * hullMask;
-                col += mix(uPalette[1], vec3(1.0), 0.45) * hullRim * (0.95 + uBeat * 0.55);
-                col += engineCol * (grille * 1.25 + nacelleEnd * 1.65) * (1.0 + uHigh * 0.55 + uBeat * 0.45);
-                col += mix(uPalette[1], vec3(1.0), 0.65) * bridgeGlow * (0.95 + uBeat * 0.55);
-            }
+            vec3 shadedHull = hullTint * (diff + domeShade) + vec3(0.85, 0.92, 1.0) * spec * 0.55;
+            col += shadedHull * hullMask;
+            col += mix(uPalette[1], vec3(1.0), 0.45) * hullRim * (0.95 + uBeat * 0.55);
+            col += engineCol * grille * (1.35 + uHigh * 0.65 + uBeat * 0.45);
+            col += mix(uPalette[1], vec3(1.0), 0.65) * bridgeGlow * (0.95 + uBeat * 0.55);
 
             col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
@@ -683,7 +642,7 @@ object Presets {
         }
     """
 
-    // 8. Liquid Magma (2-octave ridged fracture tectonics — jagged glowing arteries over obsidian plates!)
+    // 8. Liquid Magma (v4 baseline)
     private const val LIQUID_MAGMA_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -692,55 +651,32 @@ object Presets {
         uniform float uBass, uMid, uHigh, uBeat;
         uniform vec3 uPalette[4];
 
-        float hash21(vec2 p) {
-            p = fract(p * vec2(127.1, 311.7));
-            p += dot(p, p + 34.23);
-            return fract(p.x * p.y);
-        }
-
-        float valueNoise(vec2 p) {
-            vec2 i = floor(p);
-            vec2 f = fract(p);
-            vec2 u = f * f * (3.0 - 2.0 * f);
-            return mix(
-                mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
-                mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-                u.y
-            );
-        }
-
-        // Fast 2-octave ridged noise creates sharp tectonic lava faults without random blobs
-        float ridgedCracks(vec2 p) {
-            float n1 = 1.0 - abs(valueNoise(p) * 2.0 - 1.0);
-            float n2 = 1.0 - abs(valueNoise(p * 2.15 + vec2(4.2, -3.1)) * 2.0 - 1.0);
-            return (n1 * 0.68 + n2 * 0.32);
-        }
-
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / uResolution.y;
-            float t = uFlowTime * 0.28;
+            float t = uFlowTime * 0.36;
 
-            vec2 warp = vec2(
-                valueNoise(uv * 2.2 + vec2(t * 0.4, -t * 0.25)) - 0.5,
-                valueNoise(uv * 2.2 + vec2(-t * 0.3, t * 0.45)) - 0.5
-            );
-            vec2 p = uv * 3.1 + warp * 0.85 + vec2(t * 0.22, -t * 0.14);
+            vec2 p = uv * 2.05;
+            p.x += sin(uv.y * 2.6 + t * 0.9) * 0.45 + cos(uv.y * 1.5 - t * 0.5) * 0.24;
+            p.y += cos(uv.x * 2.4 - t * 0.8) * 0.40 + sin(uv.x * 1.8 + t * 0.6) * 0.22;
 
-            float ridge = ridgedCracks(p);
-            float fissure = pow(clamp(ridge, 0.0, 1.0), 4.2 - uBass * 1.1);
-            float heat = clamp(fissure * (1.25 + uBass * 0.75 + uBeat * 0.55), 0.0, 1.45);
+            float waveA = sin(p.x * 2.1 + sin(p.y * 1.9 + t * 0.7) * 1.25);
+            float waveB = cos(p.y * 2.2 - cos(p.x * 1.7 - t * 0.6) * 1.15);
+            float field = (waveA + waveB) * 0.5;
 
-            // Dark cooling obsidian crust with glowing molten arteries
-            vec3 obsidian = uPalette[0] * 0.08 + uPalette[3] * pow(ridge, 2.2) * 0.12;
-            vec3 ember = uPalette[3] * 0.95;
-            vec3 molten = mix(uPalette[1], uPalette[2], clamp(0.5 + 0.5 * sin(p.x * 1.2 + p.y * 0.9), 0.0, 1.0));
-            vec3 whiteHot = mix(molten, vec3(1.0, 0.96, 0.82), 0.85);
+            float mainRiver = exp(-abs(field) * (4.4 - uBass * 1.2));
+            float softPool = smoothstep(-0.35, 0.55, 1.0 - abs(field)) * 0.32;
+            float heat = clamp(mainRiver + softPool, 0.0, 1.30) * (0.72 + uBass * 0.45 + uBeat * 0.45);
 
-            vec3 col = mix(obsidian, ember, smoothstep(0.10, 0.42, heat));
-            col = mix(col, molten, smoothstep(0.32, 0.74, heat));
-            col = mix(col, whiteHot, smoothstep(0.66, 1.18, heat) * (0.70 + uBeat * 0.45));
+            vec3 crustCol = uPalette[0] * 0.14 + uPalette[3] * pow(clamp(1.0 - abs(field), 0.0, 1.0), 2.5) * 0.18;
+            vec3 emberCol = uPalette[3];
+            vec3 moltenCol = mix(uPalette[1], uPalette[2], clamp(0.5 + 0.5 * sin(p.x * 1.4 - p.y * 1.4 + t), 0.0, 1.0));
+            vec3 hotCore = mix(moltenCol, vec3(1.0, 0.96, 0.84), 0.78);
 
-            col = col / (1.0 + col * 0.22);
+            vec3 col = mix(crustCol, emberCol, smoothstep(0.06, 0.42, heat));
+            col = mix(col, moltenCol, smoothstep(0.28, 0.76, heat));
+            col = mix(col, hotCore, smoothstep(0.66, 1.18, heat) * (0.65 + uBeat * 0.50));
+
+            col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
         }
     """
@@ -809,8 +745,8 @@ object Presets {
         }
     """
 
-    // 10. Neon City (3D perspective virtual night city canyon + speeding highway traffic!)
-    private const val NEON_CITY_SHADER = """#version 300 es
+    // 10. Neon Traffic (v4 baseline)
+    private const val NEON_TRAFFIC_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
         uniform vec2 uResolution;
@@ -818,112 +754,57 @@ object Presets {
         uniform float uBass, uMid, uHigh, uBeat;
         uniform vec3 uPalette[4];
 
-        float hash21(vec2 p) {
-            p = fract(p * vec2(123.34, 456.21));
-            p += dot(p, p + 45.32);
-            return fract(p.x * p.y);
+        float hash12(vec2 p) {
+            vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+            p3 += dot(p3, p3.yzx + 33.33);
+            return fract((p3.x + p3.y) * p3.z);
         }
 
         void main() {
             vec2 uv = gl_FragCoord.xy / uResolution.xy;
-            vec2 p = (gl_FragCoord.xy - 0.5 * uResolution.xy) / uResolution.y;
+            float aspect = uResolution.x / uResolution.y;
 
-            float horizonY = 0.08;
-            vec3 col = uPalette[0] * (0.10 + (1.0 - abs(p.y - horizonY)) * 0.14);
+            vec3 col = uPalette[0] * 0.12;
 
-            // Distant glowing virtual skyline haze on the horizon
-            float skylineHaze = exp(-abs(p.y - horizonY) * (10.0 - uBass * 3.0));
-            col += mix(uPalette[3], uPalette[2], 0.4) * skylineHaze * (0.28 + uBeat * 0.30);
+            float numLanes = 10.0;
+            float laneY = uv.y * numLanes;
+            float laneId = floor(laneY);
+            float localY = fract(laneY) - 0.5;
 
-            if (p.y > horizonY) {
-                // Upper night sky & distant illuminated skyscraper towers flanking the central avenue
-                float towerId = floor(p.x * 18.0);
-                float towerX = fract(p.x * 18.0);
-                float rndH = hash21(vec2(towerId, 7.1));
-                float avenueGap = smoothstep(0.10, 0.26, abs(p.x));
-                float towerHeight = horizonY + (0.06 + rndH * 0.38) * avenueGap;
+            float dir = (laneId < numLanes * 0.5) ? 1.0 : -1.0;
 
-                if (p.y < towerHeight && avenueGap > 0.05) {
-                    vec3 bldg = uPalette[0] * 0.08;
-                    vec2 winUv = vec2(towerX * 4.0, (p.y - horizonY) * 28.0);
-                    vec2 winId = floor(winUv);
-                    float winRnd = hash21(winId + towerId * 13.7);
-                    float winLit = step(0.58 - uMid * 0.10, winRnd);
-                    vec2 wf = fract(winUv);
-                    float winMask = step(0.22, wf.x) * step(wf.x, 0.78) * step(0.28, wf.y) * step(wf.y, 0.72);
-                    vec3 winCol = (winRnd > 0.85) ? uPalette[1] : ((winRnd > 0.70) ? uPalette[2] : uPalette[3]);
-                    bldg += winCol * winLit * winMask * (0.45 + uHigh * 0.35);
+            float dash = step(0.35, fract(uv.x * aspect * 6.0));
+            float laneLine = (1.0 - smoothstep(0.0, 0.032, abs(abs(localY) - 0.49))) * dash;
+            col += mix(uPalette[2], vec3(0.35), 0.5) * laneLine * 0.14;
 
-                    float edgeGlow = (1.0 - smoothstep(0.0, 0.05, abs(towerX - 0.5) - 0.45)) * 0.25;
-                    bldg += uPalette[2] * edgeGlow;
-                    col = mix(col, bldg, 0.92);
-                }
-            } else {
-                // 3D perspective elevated multi-lane expressway receding into the city horizon
-                float depth = max(horizonY - p.y, 0.008);
-                float z = 0.35 / depth;
-                float worldX = p.x / depth;
+            float median = exp(-abs(uv.y - 0.5) * 90.0);
+            col += uPalette[3] * median * (0.28 + uBeat * 0.35);
 
-                float roadHalfWidth = 1.65;
-                float roadEdge = abs(worldX);
+            float laneSpeed = (0.85 + hash12(vec2(laneId, 4.2)) * 1.45) * (0.90 + uBass * 0.75 + uMid * 0.45);
+            float streamX = uv.x * aspect * 2.2 - uFlowTime * dir * laneSpeed + laneId * 7.3;
 
-                if (roadEdge < roadHalfWidth) {
-                    // Wet OLED-black asphalt surface
-                    col = uPalette[0] * 0.06;
+            float carCell = floor(streamX * 1.45);
+            float carLocal = fract(streamX * 1.45) - 0.5;
+            float carRnd = hash12(vec2(laneId * 13.7, carCell));
 
-                    // 6 perspective lanes (3 incoming, 3 outgoing)
-                    float laneCoord = (worldX / roadHalfWidth) * 3.0;
-                    float laneId = floor(laneCoord + 3.0);
-                    float laneLocal = fract(laneCoord + 3.0) - 0.5;
-                    float dir = (laneCoord < 0.0) ? 1.0 : -1.0;
+            if (carRnd > 0.28) {
+                float streakLen = 0.22 + carRnd * 0.26 + uBass * 0.14 + uBeat * 0.10;
+                float blurX = 1.0 - smoothstep(0.0, streakLen, abs(carLocal));
+                float coreY = exp(-abs(localY) * (16.0 - uBeat * 4.0));
+                float haloY = exp(-abs(localY) * 6.2);
 
-                    // Dashed perspective lane dividers
-                    float dash = step(0.42, fract(z * 1.4 - uFlowTime * 1.6));
-                    float divider = (1.0 - smoothstep(0.0, 0.045, abs(abs(laneLocal) - 0.48))) * dash;
-                    col += mix(uPalette[2], vec3(0.45), 0.5) * divider * 0.22;
+                vec3 baseCol = (dir > 0.0)
+                    ? mix(uPalette[1], vec3(1.0, 0.96, 0.88), 0.45)
+                    : mix(uPalette[2], vec3(1.0, 0.15, 0.25), 0.50);
 
-                    // Center glowing barrier median
-                    float median = exp(-abs(worldX) * 24.0);
-                    col += uPalette[3] * median * (0.35 + uBeat * 0.40);
+                float jumpPick = step(0.55, fract(carRnd * 5.7 + uBeat * 0.9));
+                vec3 trafficCol = mix(baseCol, uPalette[3], jumpPick * (0.35 + uBeat * 0.65));
 
-                    // Speeding perspective traffic light trails (surge on bass/mid, color jumps on beat)
-                    float speed = (1.2 + hash21(vec2(laneId, 2.3)) * 1.6) * (0.95 + uBass * 0.8 + uMid * 0.45);
-                    float carZ = z * 0.55 - uFlowTime * dir * speed + laneId * 9.7;
-                    float carCell = floor(carZ);
-                    float carLocal = fract(carZ) - 0.5;
-                    float carRnd = hash21(vec2(laneId * 11.3, carCell));
-
-                    if (carRnd > 0.30) {
-                        float streakLen = 0.20 + carRnd * 0.26 + uBass * 0.14;
-                        float blurZ = 1.0 - smoothstep(0.0, streakLen, abs(carLocal));
-                        float carWidth = exp(-abs(laneLocal) * 14.0);
-                        float wetGlow = exp(-abs(laneLocal) * 5.0) * 0.42;
-
-                        vec3 baseCol = (dir > 0.0)
-                            ? mix(uPalette[1], vec3(1.0, 0.96, 0.88), 0.48)
-                            : mix(uPalette[2], vec3(1.0, 0.15, 0.25), 0.52);
-
-                        float jumpPick = step(0.55, fract(carRnd * 5.7 + uBeat * 0.9));
-                        vec3 lightCol = mix(baseCol, uPalette[3], jumpPick * (0.35 + uBeat * 0.65));
-
-                        float intensity = (carWidth * 1.35 + wetGlow) * blurZ * (0.85 + uBass * 0.55 + uBeat * 0.65);
-                        col += lightCol * intensity;
-                    }
-                } else {
-                    // Flanking cyber avenue side curbs & neon light reflections
-                    float sideGlow = exp(-(roadEdge - roadHalfWidth) * 6.5);
-                    col += mix(uPalette[1], uPalette[3], 0.5) * sideGlow * (0.28 + uBeat * 0.32);
-
-                    vec2 sidewalkGrid = fract(vec2(worldX * 0.8, z * 0.8 - uFlowTime * 1.6));
-                    float gridLine = step(0.92, max(sidewalkGrid.x, sidewalkGrid.y));
-                    col += uPalette[2] * gridLine * smoothstep(0.0, 0.18, depth) * 0.18;
-                }
-
-                // Distance horizon fog fade
-                float distFade = exp(-depth * 3.0);
-                col = mix(col, mix(uPalette[3], uPalette[2], 0.3) * 0.22, distFade * 0.65);
+                float intensity = (coreY * 1.25 + haloY * 0.45) * blurX * (0.75 + uBass * 0.55 + uBeat * 0.65);
+                col += trafficCol * intensity;
             }
 
+            col *= smoothstep(0.0, 0.06, uv.y) * (1.0 - smoothstep(0.94, 1.0, uv.y));
             col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
         }

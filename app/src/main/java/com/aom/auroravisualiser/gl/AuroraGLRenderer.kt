@@ -18,6 +18,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         private const val FIREFLY_COUNT = 165
         private const val FIREFLY_TRAIL_STEPS = 8
         private const val TOTAL_FIREFLY_POINTS = FIREFLY_COUNT * FIREFLY_TRAIL_STEPS
+        // Attributes per vertex: x, y, size, alpha, colorMix
         private const val FLOATS_PER_FIREFLY_VERTEX = 5
     }
 
