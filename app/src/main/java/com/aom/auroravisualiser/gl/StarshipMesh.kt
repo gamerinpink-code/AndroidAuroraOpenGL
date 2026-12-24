@@ -473,9 +473,9 @@ class StarshipMesh {
         )
 
         val specs = listOf(
-            // Twin main warp nacelle plasma ribbons
-            TrailSpec(Vec3(0.72f, 0.24f, -1.428f), 0.068f, 2.35f, 5.6f, 0.40f, 20.0f, 0f),
-            TrailSpec(Vec3(-0.72f, 0.24f, -1.428f), 0.068f, 2.35f, 5.6f, 0.40f, 20.0f, 0f),
+            // Twin main warp nacelle plasma ribbons (tighter wake length for pulled-back chase view)
+            TrailSpec(Vec3(0.72f, 0.24f, -1.428f), 0.068f, 2.15f, 4.0f, 0.56f, 18.0f, 0f),
+            TrailSpec(Vec3(-0.72f, 0.24f, -1.428f), 0.068f, 2.15f, 4.0f, 0.56f, 18.0f, 0f),
             // Twin razor-thin outer slipstream wisps
             TrailSpec(Vec3(0.80f, 0.24f, -1.24f), 0.028f, 1.75f, 3.4f, 0.68f, 25.0f, 1f),
             TrailSpec(Vec3(-0.80f, 0.24f, -1.24f), 0.028f, 1.75f, 3.4f, 0.68f, 25.0f, 1f),

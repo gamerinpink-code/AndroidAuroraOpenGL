@@ -298,70 +298,108 @@ object Presets {
 
         float smokeCurl(vec2 p, float t) {
             vec2 q = p;
-            q.x += sin(p.y * 2.6 + t * 0.9) * 0.38 + cos(p.y * 4.1 - t * 0.6) * 0.22;
-            q.y += cos(p.x * 2.2 - t * 0.7) * 0.30 + sin(p.x * 3.8 + t * 0.8) * 0.18;
-            float w1 = sin(q.x * 2.8 + t * 0.65) * cos(q.y * 2.6 - t * 0.55);
-            float w2 = sin((q.x + q.y) * 4.2 - t * 0.85) * 0.48;
-            return clamp(0.5 + 0.48 * (w1 + w2), 0.0, 1.0);
+            q.x += sin(p.y * 2.5 + t * 0.85) * 0.42 + cos(p.y * 4.3 - t * 0.55) * 0.22;
+            q.y += cos(p.x * 2.1 - t * 0.65) * 0.32 + sin(p.x * 3.7 + t * 0.78) * 0.18;
+            float w1 = sin(q.x * 2.7 + t * 0.62) * cos(q.y * 2.4 - t * 0.52);
+            float w2 = sin((q.x + q.y) * 4.1 - t * 0.82) * 0.46;
+            float w3 = cos((q.x * 1.6 - q.y * 2.9) + t * 0.48) * 0.28;
+            return clamp(0.5 + 0.42 * (w1 + w2 + w3), 0.0, 1.0);
         }
 
-        float sampleSmoothWave(float x) {
-            float dx = 0.008;
-            float w = texture(uWaveform, vec2(clamp(x - dx * 2.0, 0.0, 1.0), 0.5)).r * 0.12;
-            w += texture(uWaveform, vec2(clamp(x - dx, 0.0, 1.0), 0.5)).r * 0.22;
-            w += texture(uWaveform, vec2(clamp(x, 0.0, 1.0), 0.5)).r * 0.32;
-            w += texture(uWaveform, vec2(clamp(x + dx, 0.0, 1.0), 0.5)).r * 0.22;
-            w += texture(uWaveform, vec2(clamp(x + dx * 2.0, 0.0, 1.0), 0.5)).r * 0.12;
-            return w - 0.5;
+        // Uniform cubic B-spline interpolation across the 256-sample waveform texture
+        // Eliminates piecewise-linear kinks and stair-stepping on crisp thin beams
+        float sampleWaveBSpline(float x) {
+            float pos = clamp(x, 0.0, 1.0) * 255.0;
+            float i = floor(pos);
+            float f = pos - i;
+            float f2 = f * f;
+            float f3 = f2 * f;
+
+            float inv256 = 1.0 / 256.0;
+            float t0 = (clamp(i - 1.0, 0.0, 255.0) + 0.5) * inv256;
+            float t1 = (clamp(i,       0.0, 255.0) + 0.5) * inv256;
+            float t2 = (clamp(i + 1.0, 0.0, 255.0) + 0.5) * inv256;
+            float t3 = (clamp(i + 2.0, 0.0, 255.0) + 0.5) * inv256;
+
+            float s0 = texture(uWaveform, vec2(t0, 0.5)).r;
+            float s1 = texture(uWaveform, vec2(t1, 0.5)).r;
+            float s2 = texture(uWaveform, vec2(t2, 0.5)).r;
+            float s3 = texture(uWaveform, vec2(t3, 0.5)).r;
+
+            float b0 = (-f3 + 3.0 * f2 - 3.0 * f + 1.0) / 6.0;
+            float b1 = (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0;
+            float b2 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0;
+            float b3 = f3 / 6.0;
+
+            return (s0 * b0 + s1 * b1 + s2 * b2 + s3 * b3) - 0.5;
         }
 
         void main() {
-            vec2 uv = gl_FragCoord.xy / uResolution.xy;
-            float aspect = uResolution.x / uResolution.y;
+            float aspect = uResolution.x / max(uResolution.y, 1.0);
+            vec2 p = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
 
-            vec2 center = vec2(0.5, 0.50);
-            vec2 rel = uv - center;
-            float tiltAngle = sin(uPhase * 0.32) * 0.065 + cos(uPhase * 0.19) * 0.025;
-            float ca = cos(tiltAngle);
-            float sa = sin(tiltAngle);
-            vec2 ruv = vec2(rel.x * ca - rel.y * sa, rel.x * sa + rel.y * ca) + center;
+            // Energetic, smooth see-saw tilt (~±8° to ±13° with subtle beat rock, capped safely inside frame)
+            float tiltAmp = 0.145 + clamp(uBass, 0.0, 1.0) * 0.075;
+            float tilt = sin(uPhase * 0.44) * tiltAmp
+                       + cos(uPhase * 0.27) * 0.032
+                       + sin(uPhase * 0.92) * clamp(uBeat, 0.0, 1.0) * 0.04;
+            float ca = cos(tilt);
+            float sa = sin(tilt);
+            vec2 rp = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+            rp.y += sin(uPhase * 0.36) * 0.025;
 
-            float pcm = sampleSmoothWave(clamp(ruv.x, 0.0, 1.0));
-            float waveAmp = 0.26 + uBass * 0.14 + uBeat * 0.06;
-            float beamY = center.y + pcm * waveAmp;
-            float dy = ruv.y - beamY;
+            // Generous horizontal span keeps the waveform filling edge-to-edge even into screen corners at max tilt
+            float halfSpan = 0.5 * aspect * 1.14;
+            float wx = (rp.x + halfSpan) / (2.0 * halfSpan);
+            float waveAmp = 0.24 + min(uBass, 1.4) * 0.13 + min(uBeat, 1.0) * 0.05;
 
-            float tSmoke = uFlowTime * 0.65;
-            float driftUp = max(dy, 0.0);
-            float driftDn = max(-dy, 0.0);
-            vec2 smokeUvA = vec2(ruv.x * aspect * 2.1 - tSmoke * 0.45, dy * 3.8 - tSmoke * 0.95);
-            vec2 smokeUvB = vec2(ruv.x * aspect * 3.2 + tSmoke * 0.30, dy * 5.2 - tSmoke * 1.25);
+            // Analytical slope normalization gives true perpendicular distance for uniform crispness everywhere
+            float eps = 0.0035;
+            float yCenter = sampleWaveBSpline(wx) * waveAmp;
+            float yLeft   = sampleWaveBSpline(wx - eps) * waveAmp;
+            float yRight  = sampleWaveBSpline(wx + eps) * waveAmp;
+            float dWaveDwx = (yRight - yLeft) / (2.0 * eps);
+            float slope = dWaveDwx / (2.0 * halfSpan);
 
-            float s1 = smokeCurl(smokeUvA, tSmoke);
-            float s2 = smokeCurl(smokeUvB, -tSmoke * 0.8);
-            float smokeShape = pow(s1 * s2, 1.25);
+            float dy = rp.y - yCenter;
+            float perpDist = abs(dy) / sqrt(1.0 + slope * slope);
 
-            float upPlume = exp(-driftUp * (4.6 - uMid * 1.6)) * smoothstep(0.0, 0.03, driftUp);
-            float dnPlume = exp(-driftDn * (7.2 - uBass * 2.0)) * smoothstep(0.0, 0.03, driftDn) * 0.62;
-            float smokeMask = (upPlume + dnPlume) * smokeShape * (0.55 + uMid * 0.65 + uHigh * 0.45 + uBeat * 0.35);
+            // Subtle, curling ambient smoke trailing gently off the waveform
+            float tSmoke = uFlowTime * 0.58;
+            vec2 sUvA = vec2(rp.x * 2.35 - tSmoke * 0.42, dy * 4.4 - tSmoke * 0.88);
+            vec2 sUvB = vec2(rp.x * 3.75 + tSmoke * 0.28, dy * 6.0 - tSmoke * 1.18);
+            float s1 = smokeCurl(sUvA, tSmoke);
+            float s2 = smokeCurl(sUvB, -tSmoke * 0.78);
+            float smokeTex = pow(max(s1 * s2, 0.0), 1.35);
+
+            float absDy = abs(dy);
+            float upBias = smoothstep(-0.02, 0.05, dy);
+            float decayRate = mix(11.5 - uBass * 2.0, 5.2 - uMid * 1.4, upBias);
+            float plumeMask = exp(-absDy * decayRate)
+                            * smoothstep(0.004, 0.036, absDy)
+                            * mix(0.45, 1.0, upBias);
+            float smokeVal = plumeMask * smokeTex * (0.48 + uMid * 0.42 + uHigh * 0.30 + uBeat * 0.22);
 
             vec3 col = vec3(0.0);
-            float palShift = 0.5 + 0.5 * sin(uPhase * 0.22 + ruv.x * 2.6);
-            vec3 smokeCol = mix(uPalette[3], uPalette[2], palShift);
-            col += smokeCol * smokeMask * 1.15;
+            float palGrad = clamp(wx, 0.0, 1.0);
+            vec3 smokeCol = mix(uPalette[3], uPalette[2], 0.5 + 0.5 * sin(uPhase * 0.24 + rp.x * 2.4));
+            col += smokeCol * smokeVal * 0.68;
 
-            float thickness = 0.0080 + uBass * 0.0038 + uBeat * 0.0028;
-            float coreBeam = 1.0 - smoothstep(thickness * 0.16, thickness, abs(dy));
-            float midGlow = exp(-abs(dy) * (32.0 - uBass * 7.0));
-            float outerAura = exp(-abs(dy) * (11.0 - uBass * 2.5));
+            // Razor-crisp constant-width beam with resolution-aware anti-aliasing
+            float px = 1.0 / max(uResolution.y, 1.0);
+            float aa = max(px * 1.15, 0.00075);
+            float coreHalf = 0.00145;
+            float coreBeam = 1.0 - smoothstep(max(coreHalf - aa, 0.0), coreHalf + aa, perpDist);
+            float innerGlow = exp(-perpDist * (115.0 - uBass * 22.0));
+            float outerAura = exp(-perpDist * (24.0 - uBass * 5.0));
 
-            vec3 glowCol = mix(uPalette[1], uPalette[2], clamp(ruv.x, 0.0, 1.0));
-            vec3 hotCore = mix(uPalette[1], vec3(1.0, 0.99, 0.95), 0.82);
+            vec3 glowCol = mix(uPalette[1], uPalette[2], palGrad);
+            vec3 hotCore = mix(uPalette[1], vec3(1.0, 0.99, 0.96), 0.86);
 
-            col += glowCol * (outerAura * (0.45 + uBass * 0.28) + midGlow * (0.85 + uBeat * 0.32));
-            col += hotCore * coreBeam * (1.55 + uBeat * 0.48);
+            col += glowCol * (outerAura * (0.14 + uBass * 0.10) + innerGlow * (0.58 + uBeat * 0.22));
+            col += hotCore * coreBeam * (1.28 + uBeat * 0.26);
 
-            col = col / (1.0 + col * 0.22);
+            col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
         }
     """
@@ -474,7 +512,7 @@ object Presets {
                     float along = dot(delta, radialDir);
                     float perp = dot(delta, tangDir);
 
-                    float streakLen = 0.015 + depth * (0.08 + uBass * 0.22 + uBeat * 0.24) * min(rad, 1.8) * 1.45;
+                    float streakLen = 0.015 + depth * (0.08 + uBass * 0.13 + uBeat * 0.12) * min(rad, 1.8) * 1.45;
                     float width = mix(0.014, 0.025, depth);
                     float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
                     float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
@@ -685,9 +723,9 @@ object Presets {
             float spreadScale = aParams.w;
             float type = aStyle.w;
 
-            float stretch = (type < 0.5) ? (1.0 + uBass * 0.36 + uBeat * 0.26)
-                          : (type < 1.5) ? (1.0 + uBass * 0.28 + uBeat * 0.20)
-                          : (1.0 + uBass * 0.45 + uBeat * 0.38);
+            float stretch = (type < 0.5) ? (1.0 + uBass * 0.18 + uBeat * 0.12)
+                          : (type < 1.5) ? (1.0 + uBass * 0.14 + uBeat * 0.10)
+                          : (1.0 + uBass * 0.22 + uBeat * 0.18);
 
             float len = aStyle.x * stretch;
             vec3 center = aAnchor + vec3(0.0, 0.0, -s * len);
@@ -700,7 +738,7 @@ object Presets {
             float sideLen = length(sideRaw);
             vec3 sideDir = (sideLen > 0.001) ? (sideRaw / sideLen) : vec3(1.0, 0.0, 0.0);
 
-            float width = baseWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.14 + uBeat * 0.12);
+            float width = baseWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.07 + uBeat * 0.06);
             vec3 worldPos = center + sideDir * (side * width);
 
             vS = s;
@@ -785,9 +823,9 @@ object Presets {
         void main() {
             float scale = aMeta.x;
             if (aMeta.y > 2.5) {
-                scale *= (1.0 + uBass * 0.28 + uBeat * 0.38);
+                scale *= (1.0 + uBass * 0.14 + uBeat * 0.18);
             } else if (aMeta.y > 1.5) {
-                scale *= (1.0 + uBeat * 0.22);
+                scale *= (1.0 + uBeat * 0.10);
             }
             vec3 pos = aCenter + (uCamRight * aCorner.x + uCamUp * aCorner.y) * scale;
             vCorner = aCorner;

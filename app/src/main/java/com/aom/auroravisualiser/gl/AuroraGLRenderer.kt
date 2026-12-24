@@ -106,6 +106,14 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var trailSampleAccum = 0f
     private var smoothedTempoEnergy = 0.25f
 
+    // Calm, damped dynamics dedicated to Stardust Warp (cruise speed + gentle inertia)
+    private var shipPhase = 0f
+    private var shipFlowTime = 0f
+    private var shipBass = 0f
+    private var shipMid = 0f
+    private var shipHigh = 0f
+    private var shipBeat = 0f
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
 
@@ -192,6 +200,22 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             phase -= 6283.185f
         }
 
+        val shipAttack = (dt * 3.2f).coerceIn(0f, 1f)
+        val shipDecay = (dt * 1.6f).coerceIn(0f, 1f)
+        shipBass += (bass - shipBass) * if (bass > shipBass) shipAttack else shipDecay
+        shipMid += (mid - shipMid) * if (mid > shipMid) shipAttack else shipDecay
+        shipHigh += (high - shipHigh) * if (high > shipHigh) shipAttack else shipDecay
+        shipBeat += (beat - shipBeat) * if (beat > shipBeat) (dt * 4.5f).coerceIn(0f, 1f) else (dt * 2.1f).coerceIn(0f, 1f)
+
+        shipPhase += dt * (0.42f + (shipBass * 0.25f + shipMid * 0.15f + shipBeat * 0.18f).coerceAtMost(0.42f))
+        if (shipPhase > 6283.185f) {
+            shipPhase -= 6283.185f
+        }
+        shipFlowTime += dt * (0.34f + (shipBass * 0.34f + shipBeat * 0.28f + shipMid * 0.14f).coerceAtMost(0.48f))
+        if (shipFlowTime > 6283.185f) {
+            shipFlowTime -= 6283.185f
+        }
+
         val presetIdx = activePresetIndex.coerceIn(0, programs.lastIndex)
         val program = programs[presetIdx]
         if (program == 0) return
@@ -212,18 +236,18 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         var fovScale = 1.64f
 
         if (isStardust) {
-            val camT = phase * 0.19f
-            val shakeMag = bass * bass * 0.016f + beat * 0.016f
-            val shakeX = sin(phase * 34.0f) * shakeMag
-            val shakeY = cos(phase * 41.0f) * shakeMag * 0.8f
+            val camT = shipPhase * 0.19f
+            val shakeMag = (shipBass * shipBass * 0.005f + shipBeat * 0.005f).coerceAtMost(0.012f)
+            val shakeX = sin(shipPhase * 22.0f) * shakeMag
+            val shakeY = cos(shipPhase * 27.0f) * shakeMag * 0.8f
 
-            camPosX = 1.62f + sin(camT) * 0.48f + shakeX
-            camPosY = 0.86f + cos(camT * 0.78f) * 0.26f + shakeY
-            camPosZ = -4.00f + sin(camT * 0.55f) * 0.20f
+            camPosX = 0.42f + sin(camT) * 0.22f + shakeX
+            camPosY = 1.24f + cos(camT * 0.78f) * 0.12f + shakeY
+            camPosZ = -5.50f + sin(camT * 0.55f) * 0.14f
 
-            val targetX = 0.02f
+            val targetX = 0.00f
             val targetY = 0.02f
-            val targetZ = -0.14f
+            val targetZ = -0.05f
 
             val fx = targetX - camPosX
             val fy = targetY - camPosY
@@ -244,7 +268,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             val u0y = r0z * fwdX - r0x * fwdZ
             val u0z = r0x * fwdY - r0y * fwdX
 
-            val roll = 0.175f + sin(camT) * 0.055f
+            val roll = 0.045f + sin(camT * 0.85f) * 0.028f
             val cr = cos(roll)
             val sr = sin(roll)
             rightX = r0x * cr + u0x * sr
@@ -254,7 +278,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             upY = -r0y * sr + u0y * cr
             upZ = -r0z * sr + u0z * cr
 
-            fovScale = (1.64f - beat * 0.07f - bass * 0.04f).coerceIn(1.25f, 2.0f)
+            fovScale = (1.66f - shipBeat * 0.03f - shipBass * 0.02f).coerceIn(1.45f, 1.85f)
             val fovYDeg = Math.toDegrees(2.0 * atan((0.5 / fovScale).toDouble())).toFloat()
             val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.5f)
 
@@ -296,15 +320,22 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val fftLoc = GLES30.glGetUniformLocation(program, "uFft")
         if (fftLoc >= 0) GLES30.glUniform1i(fftLoc, 1)
 
+        val renderPhase = if (isStardust) shipPhase else phase
+        val renderFlowTime = if (isStardust) shipFlowTime else flowTime
+        val renderBass = if (isStardust) shipBass else bass
+        val renderMid = if (isStardust) shipMid else mid
+        val renderHigh = if (isStardust) shipHigh else high
+        val renderBeat = if (isStardust) shipBeat else beat
+
         val palette = Presets.PALETTES[activePaletteIndex.coerceIn(0, Presets.PALETTES.lastIndex)].colors
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uResolution"), width, height)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uPhase"), phase)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uPhase"), renderPhase)
         val flowLoc = GLES30.glGetUniformLocation(program, "uFlowTime")
-        if (flowLoc >= 0) GLES30.glUniform1f(flowLoc, flowTime)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBass"), bass)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMid"), mid)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uHigh"), high)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBeat"), beat)
+        if (flowLoc >= 0) GLES30.glUniform1f(flowLoc, renderFlowTime)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBass"), renderBass)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMid"), renderMid)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uHigh"), renderHigh)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBeat"), renderBeat)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(program, "uPalette"), 4, palette, 0)
 
         if (isStardust) {
@@ -327,7 +358,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
                 camPosX, camPosY, camPosZ,
                 rightX, rightY, rightZ,
                 upX, upY, upZ,
-                flowTime, bass, mid, high, beat, palette
+                shipPhase, shipFlowTime, shipBass, shipMid, shipHigh, shipBeat, palette
             )
         }
     }
@@ -336,6 +367,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         camPosX: Float, camPosY: Float, camPosZ: Float,
         rightX: Float, rightY: Float, rightZ: Float,
         upX: Float, upY: Float, upZ: Float,
+        shipPhase: Float,
         flowTime: Float,
         bass: Float, mid: Float, high: Float, beat: Float,
         palette: FloatArray
@@ -352,7 +384,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glUseProgram(starshipProgram)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(starshipProgram, "uViewProj"), 1, false, viewProjMatrix, 0)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(starshipProgram, "uCamPos"), camPosX, camPosY, camPosZ)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uPhase"), phase)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uPhase"), shipPhase)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uFlowTime"), flowTime)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uBass"), bass)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uMid"), mid)
@@ -370,7 +402,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glUseProgram(warpTrailProgram)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(warpTrailProgram, "uViewProj"), 1, false, viewProjMatrix, 0)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(warpTrailProgram, "uCamPos"), camPosX, camPosY, camPosZ)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uPhase"), phase)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uPhase"), shipPhase)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uFlowTime"), flowTime)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uBass"), bass)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uBeat"), beat)
@@ -382,7 +414,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(beaconProgram, "uViewProj"), 1, false, viewProjMatrix, 0)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(beaconProgram, "uCamRight"), rightX, rightY, rightZ)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(beaconProgram, "uCamUp"), upX, upY, upZ)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(beaconProgram, "uPhase"), phase)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(beaconProgram, "uPhase"), shipPhase)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(beaconProgram, "uBass"), bass)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(beaconProgram, "uBeat"), beat)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(beaconProgram, "uPalette"), 4, palette, 0)
