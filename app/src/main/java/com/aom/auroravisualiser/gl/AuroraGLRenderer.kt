@@ -2,6 +2,7 @@ package com.aom.auroravisualiser.gl
 
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import android.opengl.Matrix
 import com.aom.auroravisualiser.audio.AudioEngine
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -15,6 +16,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
     companion object {
         private const val FIREFLY_PRESET_INDEX = 3
+        private const val STARDUST_PRESET_INDEX = 4
         private const val FIREFLY_COUNT = 165
         private const val FIREFLY_TRAIL_STEPS = 8
         private const val TOTAL_FIREFLY_POINTS = FIREFLY_COUNT * FIREFLY_TRAIL_STEPS
@@ -34,6 +36,11 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         .allocateDirect(fireflyVertexArray.size * 4)
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
+
+    // Reusable 3D camera matrices (zero per-frame heap allocations!)
+    private val viewMatrix = FloatArray(16)
+    private val projMatrix = FloatArray(16)
+    private val viewProjMatrix = FloatArray(16)
 
     private class FireflyParticle(
         var x: Float = 0f,
@@ -83,6 +90,12 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var fireflyParticleProgram = 0
     private var fireflyVboId = 0
 
+    // Native 3D Starship GLES 3.0 programs & mesh (Stardust Warp preset)
+    private val starshipMesh = StarshipMesh()
+    private var starshipProgram = 0
+    private var warpTrailProgram = 0
+    private var beaconProgram = 0
+
     @Volatile var activePresetIndex = 0
     @Volatile var activePaletteIndex = 0
 
@@ -104,6 +117,20 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             Presets.FIREFLY_VERTEX_SHADER,
             Presets.FIREFLY_FRAGMENT_SHADER
         )
+
+        starshipProgram = ShaderCompiler.buildProgram(
+            Presets.STARSHIP_VERTEX_SHADER,
+            Presets.STARSHIP_FRAGMENT_SHADER
+        )
+        warpTrailProgram = ShaderCompiler.buildProgram(
+            Presets.WARP_TRAIL_VERTEX_SHADER,
+            Presets.WARP_TRAIL_FRAGMENT_SHADER
+        )
+        beaconProgram = ShaderCompiler.buildProgram(
+            Presets.BEACON_VERTEX_SHADER,
+            Presets.BEACON_FRAGMENT_SHADER
+        )
+        starshipMesh.init()
 
         val vboIds = IntArray(1)
         GLES30.glGenBuffers(1, vboIds, 0)
@@ -169,7 +196,80 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val program = programs[presetIdx]
         if (program == 0) return
 
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        // Always re-enable depth write before clearing color + depth buffers
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+        // Compute Stardust Warp hero chase camera once so background starfield & 3D mesh align 1:1
+        val isStardust = (presetIdx == STARDUST_PRESET_INDEX)
+        var camPosX = 0f; var camPosY = 0f; var camPosZ = -4f
+        var rightX = 1f; var rightY = 0f; var rightZ = 0f
+        var upX = 0f; var upY = 1f; var upZ = 0f
+        var fwdX = 0f; var fwdY = 0f; var fwdZ = 1f
+        var fovScale = 1.64f
+
+        if (isStardust) {
+            val camT = phase * 0.19f
+            val shakeMag = bass * bass * 0.016f + beat * 0.016f
+            val shakeX = sin(phase * 34.0f) * shakeMag
+            val shakeY = cos(phase * 41.0f) * shakeMag * 0.8f
+
+            camPosX = 1.62f + sin(camT) * 0.48f + shakeX
+            camPosY = 0.86f + cos(camT * 0.78f) * 0.26f + shakeY
+            camPosZ = -4.00f + sin(camT * 0.55f) * 0.20f
+
+            val targetX = 0.02f
+            val targetY = 0.02f
+            val targetZ = -0.14f
+
+            val fx = targetX - camPosX
+            val fy = targetY - camPosY
+            val fz = targetZ - camPosZ
+            val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-5f)
+            fwdX = fx / fLen; fwdY = fy / fLen; fwdZ = fz / fLen
+
+            // right0 = normalize(cross(fwd, worldUp(0,1,0))) = normalize((-fwdZ, 0, fwdX))
+            val r0xRaw = -fwdZ
+            val r0zRaw = fwdX
+            val r0Len = sqrt(r0xRaw * r0xRaw + r0zRaw * r0zRaw).coerceAtLeast(1e-5f)
+            val r0x = r0xRaw / r0Len
+            val r0y = 0f
+            val r0z = r0zRaw / r0Len
+
+            // up0 = cross(right0, fwd)
+            val u0x = r0y * fwdZ - r0z * fwdY
+            val u0y = r0z * fwdX - r0x * fwdZ
+            val u0z = r0x * fwdY - r0y * fwdX
+
+            val roll = 0.175f + sin(camT) * 0.055f
+            val cr = cos(roll)
+            val sr = sin(roll)
+            rightX = r0x * cr + u0x * sr
+            rightY = r0y * cr + u0y * sr
+            rightZ = r0z * cr + u0z * sr
+            upX = -r0x * sr + u0x * cr
+            upY = -r0y * sr + u0y * cr
+            upZ = -r0z * sr + u0z * cr
+
+            fovScale = (1.64f - beat * 0.07f - bass * 0.04f).coerceIn(1.25f, 2.0f)
+            val fovYDeg = Math.toDegrees(2.0 * atan((0.5 / fovScale).toDouble())).toFloat()
+            val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.5f)
+
+            Matrix.setLookAtM(
+                viewMatrix, 0,
+                camPosX, camPosY, camPosZ,
+                targetX, targetY, targetZ,
+                upX, upY, upZ
+            )
+            Matrix.perspectiveM(projMatrix, 0, fovYDeg, aspect, 0.1f, 80.0f)
+            Matrix.multiplyMM(viewProjMatrix, 0, projMatrix, 0, viewMatrix, 0)
+        }
+
+        // 1. Fullscreen background shader pass (no depth writes!)
+        GLES30.glDepthMask(false)
         GLES30.glUseProgram(program)
 
         waveformByteBuf.position(0)
@@ -181,7 +281,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 1,
             GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, waveformByteBuf
         )
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uWaveform"), 0)
+        val waveLoc = GLES30.glGetUniformLocation(program, "uWaveform")
+        if (waveLoc >= 0) GLES30.glUniform1i(waveLoc, 0)
 
         fftByteBuf.position(0)
         fftByteBuf.put(audioEngine.fftBuffer)
@@ -192,7 +293,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 1,
             GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, fftByteBuf
         )
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uFft"), 1)
+        val fftLoc = GLES30.glGetUniformLocation(program, "uFft")
+        if (fftLoc >= 0) GLES30.glUniform1i(fftLoc, 1)
 
         val palette = Presets.PALETTES[activePaletteIndex.coerceIn(0, Presets.PALETTES.lastIndex)].colors
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uResolution"), width, height)
@@ -205,14 +307,92 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBeat"), beat)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(program, "uPalette"), 4, palette, 0)
 
+        if (isStardust) {
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCamRight"), rightX, rightY, rightZ)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCamUp"), upX, upY, upZ)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCamFwd"), fwdX, fwdY, fwdZ)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uFovScale"), fovScale)
+        }
+
         GLES30.glEnableVertexAttribArray(0)
         GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, quadVertices)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glDisableVertexAttribArray(0)
 
+        // 2. Preset-specific native 3D / particle foreground passes
         if (presetIdx == FIREFLY_PRESET_INDEX && fireflyParticleProgram != 0 && fireflyVboId != 0) {
             renderFireflyParticles(dt, bass, mid, high, beat, palette)
+        } else if (isStardust && starshipProgram != 0 && warpTrailProgram != 0 && beaconProgram != 0) {
+            renderStardustShip(
+                camPosX, camPosY, camPosZ,
+                rightX, rightY, rightZ,
+                upX, upY, upZ,
+                flowTime, bass, mid, high, beat, palette
+            )
         }
+    }
+
+    private fun renderStardustShip(
+        camPosX: Float, camPosY: Float, camPosZ: Float,
+        rightX: Float, rightY: Float, rightZ: Float,
+        upX: Float, upY: Float, upZ: Float,
+        flowTime: Float,
+        bass: Float, mid: Float, high: Float, beat: Float,
+        palette: FloatArray
+    ) {
+        // Pass A: Opaque 3D Starship hull (depth write + backface culling!)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glFrontFace(GLES30.GL_CCW)
+        GLES30.glDisable(GLES30.GL_BLEND)
+
+        GLES30.glUseProgram(starshipProgram)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(starshipProgram, "uViewProj"), 1, false, viewProjMatrix, 0)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(starshipProgram, "uCamPos"), camPosX, camPosY, camPosZ)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uPhase"), phase)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uFlowTime"), flowTime)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uBass"), bass)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uMid"), mid)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uHigh"), high)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uBeat"), beat)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(starshipProgram, "uPalette"), 4, palette, 0)
+        starshipMesh.drawHull()
+
+        // Pass B: Additive 3D camera-facing warp trail ribbons & impulse plumes (hardware depth occluded!)
+        GLES30.glDepthMask(false)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
+
+        GLES30.glUseProgram(warpTrailProgram)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(warpTrailProgram, "uViewProj"), 1, false, viewProjMatrix, 0)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(warpTrailProgram, "uCamPos"), camPosX, camPosY, camPosZ)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uPhase"), phase)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uFlowTime"), flowTime)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uBass"), bass)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uBeat"), beat)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(warpTrailProgram, "uPalette"), 4, palette, 0)
+        starshipMesh.drawTrails()
+
+        // Pass C: Additive depth-occluded navigation beacons, strobes & nozzle core flares
+        GLES30.glUseProgram(beaconProgram)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(beaconProgram, "uViewProj"), 1, false, viewProjMatrix, 0)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(beaconProgram, "uCamRight"), rightX, rightY, rightZ)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(beaconProgram, "uCamUp"), upX, upY, upZ)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(beaconProgram, "uPhase"), phase)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(beaconProgram, "uBass"), bass)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(beaconProgram, "uBeat"), beat)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(beaconProgram, "uPalette"), 4, palette, 0)
+        starshipMesh.drawBeacons()
+
+        // Restore clean defaults for subsequent frames & preset switches
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDepthMask(true)
     }
 
     private fun renderFireflyParticles(

@@ -13,8 +13,10 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
@@ -32,6 +34,7 @@ import com.aom.auroravisualiser.media.NowPlayingBus
 import com.aom.auroravisualiser.media.NowPlayingListenerService
 import com.aom.auroravisualiser.media.TrackInfo
 import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -44,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
     private lateinit var splashOverlay: FrameLayout
+    private lateinit var gestureDetector: GestureDetector
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
@@ -52,8 +56,9 @@ class MainActivity : AppCompatActivity() {
     private var gainValue = 1.0f
     private var slideshowEnabled = false
     private var longPressHandled = false
+    private var lastInputWasTouch = false
 
-    // Gain steps cycled with short press of OK / Center button
+    // Gain steps cycled with short press of OK / Center button or Double Tap
     private val gainSteps = floatArrayOf(0.6f, 1.0f, 1.4f, 2.0f, 2.8f, 3.6f)
     private val slideshowIntervalMs = 120_000L // 2 minutes
 
@@ -74,6 +79,7 @@ class MainActivity : AppCompatActivity() {
 
         audioEngine = AudioEngine()
         glView = AuroraGLSurfaceView(this, audioEngine)
+        setupTouchControls()
 
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
         paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
@@ -260,6 +266,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupTouchControls() {
+        val density = resources.displayMetrics.density
+        val minSwipeDist = 52f * density
+        val minSwipeVel = 120f * density
+
+        gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                lastInputWasTouch = true
+                applySelection(showBanner = true)
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                lastInputWasTouch = true
+                cycleGain()
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
+                lastInputWasTouch = true
+                toggleSlideshow()
+            }
+
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                if (e1 == null) return false
+                val dx = e2.x - e1.x
+                val dy = e2.y - e1.y
+
+                if (abs(dx) > abs(dy)) {
+                    if (abs(dx) >= minSwipeDist && abs(velocityX) >= minSwipeVel) {
+                        lastInputWasTouch = true
+                        if (dx < 0f) nextPreset() else prevPreset()
+                        return true
+                    }
+                } else {
+                    if (abs(dy) >= minSwipeDist && abs(velocityY) >= minSwipeVel) {
+                        lastInputWasTouch = true
+                        if (dy < 0f) nextPalette() else prevPalette()
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+
+        glView.isFocusable = true
+        glView.isFocusableInTouchMode = true
+        glView.setOnTouchListener { _, event ->
+            if (::splashOverlay.isInitialized && splashOverlay.visibility == View.VISIBLE) {
+                return@setOnTouchListener false
+            }
+            gestureDetector.onTouchEvent(event)
+            true
+        }
+    }
+
     private fun showNowPlayingBanner(track: TrackInfo) {
         if (!::nowPlayingCard.isInitialized) return
         trackTitleView.text = "\u266A  ${track.title}"
@@ -311,6 +380,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun nextPreset() {
+        presetIdx = (presetIdx + 1) % Presets.ALL.size
+        paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
+        applySelection(showBanner = true)
+    }
+
+    private fun prevPreset() {
+        presetIdx = (presetIdx - 1 + Presets.ALL.size) % Presets.ALL.size
+        paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
+        applySelection(showBanner = true)
+    }
+
+    private fun nextPalette() {
+        paletteIdx = (paletteIdx + 1) % Presets.PALETTES.size
+        prefs.edit().putInt("palette_for_$presetIdx", paletteIdx).apply()
+        applySelection(showBanner = true)
+    }
+
+    private fun prevPalette() {
+        paletteIdx = (paletteIdx - 1 + Presets.PALETTES.size) % Presets.PALETTES.size
+        prefs.edit().putInt("palette_for_$presetIdx", paletteIdx).apply()
+        applySelection(showBanner = true)
+    }
+
     private fun cycleGain() {
         val nextStep = gainSteps.firstOrNull { it > gainValue + 0.05f } ?: gainSteps.first()
         gainValue = nextStep
@@ -343,27 +436,23 @@ class MainActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                presetIdx = (presetIdx + 1) % Presets.ALL.size
-                paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
-                applySelection(showBanner = true)
+                lastInputWasTouch = false
+                nextPreset()
                 return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                presetIdx = (presetIdx - 1 + Presets.ALL.size) % Presets.ALL.size
-                paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
-                applySelection(showBanner = true)
+                lastInputWasTouch = false
+                prevPreset()
                 return true
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                paletteIdx = (paletteIdx + 1) % Presets.PALETTES.size
-                prefs.edit().putInt("palette_for_$presetIdx", paletteIdx).apply()
-                applySelection(showBanner = true)
+                lastInputWasTouch = false
+                nextPalette()
                 return true
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                paletteIdx = (paletteIdx - 1 + Presets.PALETTES.size) % Presets.PALETTES.size
-                prefs.edit().putInt("palette_for_$presetIdx", paletteIdx).apply()
-                applySelection(showBanner = true)
+                lastInputWasTouch = false
+                prevPalette()
                 return true
             }
             KeyEvent.KEYCODE_DPAD_CENTER,
@@ -380,6 +469,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            lastInputWasTouch = false
             longPressHandled = true
             toggleSlideshow()
             return true
@@ -390,6 +480,7 @@ class MainActivity : AppCompatActivity() {
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
             if (!longPressHandled) {
+                lastInputWasTouch = false
                 cycleGain()
             }
             longPressHandled = false
@@ -408,10 +499,14 @@ class MainActivity : AppCompatActivity() {
             val cName = Presets.PALETTES[paletteIdx].name
             val gainStr = String.format(Locale.US, "%.1fx", gainValue)
             val slideStr = if (slideshowEnabled) "Auto-Cycle: ON" else "Auto-Cycle: OFF"
+            val controlsHint = if (lastInputWasTouch) {
+                "Swipe \u25C0\u25B6 Preset   Swipe \u25B2\u25BC Color   Tap HUD   2\u00D7Tap Gain   Hold Auto-Cycle"
+            } else {
+                "\u25C0 \u25B6 Preset   \u25B2 \u25BC Color   OK Cycle Gain   Hold OK Auto-Cycle"
+            }
 
             hudLabel.text =
-                "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  \u2022  $slideStr  (${audioEngine.statusText})\n" +
-                "\u25C0 \u25B6 Preset   \u25B2 \u25BC Color   OK Cycle Gain   Hold OK Auto-Cycle"
+                "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  \u2022  $slideStr  (${audioEngine.statusText})\n$controlsHint"
             hudLabel.animate().cancel()
             hudLabel.alpha = 1f
             hudLabel.animate().alpha(0f).setStartDelay(3000).setDuration(500).start()

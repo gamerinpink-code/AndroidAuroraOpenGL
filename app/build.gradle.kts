@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ciVersionName = providers.gradleProperty("appVersionName").orNull
+val ciVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()
+
 android {
     namespace = "com.aom.auroravisualiser"
     compileSdk = 35
@@ -11,8 +14,8 @@ android {
         applicationId = "com.aom.auroravisualiser.gl"
         minSdk = 26
         targetSdk = 35
-        versionCode = 200
-        versionName = "2.0.0"
+        versionCode = ciVersionCode ?: 220
+        versionName = ciVersionName ?: "2.2.0"
     }
 
     signingConfigs {
