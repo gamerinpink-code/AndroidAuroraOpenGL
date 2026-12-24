@@ -16,7 +16,7 @@ class AudioEngine {
     @Volatile var beat = 0f
     @Volatile var flowTime = 0f
 
-    // Default gain set to 1.0x (adjustable from 0.2x to 4.0x)
+    // Default gain set to 1.0x (adjustable from 0.6x to 2.2x)
     @Volatile var gain = 1.0f
 
     @Volatile var statusText = "Initializing..."
@@ -89,7 +89,7 @@ class AudioEngine {
         lastTickNs = nowNs
 
         // Monotonic forward flow accumulator driven smoothly by bass/mid energy
-        flowTime += dt * (0.85f + smoothedBassEnv * 1.45f + beat * 0.65f)
+        flowTime += dt * (0.82f + smoothedBassEnv.coerceAtMost(1.35f) * 0.95f + beat * 0.45f)
         if (flowTime > 6283.185f) flowTime -= 6283.185f
 
         // Frame-independent silence check (works even if Visualizer stops firing callbacks)
@@ -151,18 +151,25 @@ class AudioEngine {
         var midSum = 0f
         var highSum = 0f
 
+        var rawUnGainedEnergy = 0f
+
         var subBassFlux = 0f
         var punchFlux = 0f
         var snareFlux = 0f
 
+        val safeGain = gain.coerceIn(0.6f, 2.2f)
+
         for (i in 1 until n) {
             val re = fft[2 * i].toFloat()
             val im = fft[2 * i + 1].toFloat()
-            val rawMag = (hypot(re, im) / 128f) * gain
+            val unGainedMag = hypot(re, im) / 128f
+            val rawMag = unGainedMag * safeGain
             val mag = sqrt(rawMag.coerceAtLeast(0f))
 
             val delta = (mag - prevMagnitudes[i]).coerceAtLeast(0f)
             prevMagnitudes[i] = mag
+
+            if (i <= 150) rawUnGainedEnergy += unGainedMag
 
             when {
                 i <= 3 -> {
@@ -183,7 +190,7 @@ class AudioEngine {
             }
         }
 
-        val totalEnergy = subBassSum + punchSum + midSum + highSum
+        val totalEnergy = rawUnGainedEnergy
         val nowMs = SystemClock.elapsedRealtime()
         if (isNoAudio) {
             if (totalEnergy >= silenceExitThreshold) {
@@ -201,22 +208,23 @@ class AudioEngine {
             val idx = (1 + (norm.pow(1.6f) * (n - 2)).toInt()).coerceIn(1, n - 1)
             val re = fft[2 * idx].toFloat()
             val im = fft[2 * idx + 1].toFloat()
-            val mag = (hypot(re, im) / 110f) * gain
+            val rawSpecMag = (hypot(re, im) / 110f) * safeGain
+            val mag = tanh(rawSpecMag.coerceAtLeast(0f))
             val prev = (fftBuffer[bin].toInt() and 0xFF) / 255f
             val smoothed = if (mag > prev) prev * 0.28f + mag * 0.72f else prev * 0.82f + mag * 0.18f
             fftBuffer[bin] = (smoothed.coerceIn(0f, 1f) * 255f).toInt().toByte()
         }
 
-        val rawBass = ((subBassSum * 1.15f + punchSum * 0.85f) / 8f).coerceIn(0f, 1.8f)
-        val rawMid = (midSum / 34f).coerceIn(0f, 1.8f)
-        val rawHigh = (highSum / 108f).coerceIn(0f, 1.8f)
+        val rawBass = softLimitBand((subBassSum * 1.15f + punchSum * 0.85f) / 8f, 1.45f)
+        val rawMid = softLimitBand(midSum / 34f, 1.45f)
+        val rawHigh = softLimitBand(highSum / 108f, 1.45f)
 
         bass = if (rawBass > bass) bass * 0.30f + rawBass * 0.70f else bass * 0.85f + rawBass * 0.15f
         mid = if (rawMid > mid) mid * 0.38f + rawMid * 0.62f else mid * 0.87f + rawMid * 0.13f
         high = if (rawHigh > high) high * 0.32f + rawHigh * 0.68f else high * 0.84f + rawHigh * 0.16f
 
         bassBaseline += (bass - bassBaseline) * 0.015f
-        val normBass = (bass / (bassBaseline + 0.18f)).coerceIn(0f, 1.8f)
+        val normBass = (bass / (bassBaseline + 0.18f)).coerceIn(0f, 1.45f)
         smoothedBassEnv += (normBass - smoothedBassEnv) * 0.14f
 
         val normSubFlux = subBassFlux / 3f
@@ -229,9 +237,10 @@ class AudioEngine {
         historyIndex = (historyIndex + 1) % historySize
         if (historyFilled < historySize) historyFilled++
 
-        val subScore = computeOnsetScore(normSubFlux, subBassFluxHistory, historyFilled, 1.55f, 0.035f)
-        val punchScore = computeOnsetScore(normPunchFlux, punchFluxHistory, historyFilled, 1.50f, 0.035f)
-        val snareScore = computeOnsetScore(normSnareFlux, snareFluxHistory, historyFilled, 1.75f, 0.030f)
+        val floorScale = sqrt(safeGain.coerceAtLeast(0.6f))
+        val subScore = computeOnsetScore(normSubFlux, subBassFluxHistory, historyFilled, 1.55f, 0.035f * floorScale)
+        val punchScore = computeOnsetScore(normPunchFlux, punchFluxHistory, historyFilled, 1.50f, 0.035f * floorScale)
+        val snareScore = computeOnsetScore(normSnareFlux, snareFluxHistory, historyFilled, 1.75f, 0.030f * floorScale)
 
         val combinedOnset = maxOf(subScore * 1.15f, punchScore * 1.10f, snareScore * 0.85f)
         val now = System.nanoTime()
@@ -242,6 +251,10 @@ class AudioEngine {
         } else {
             beat *= 0.80f
         }
+    }
+
+    private fun softLimitBand(value: Float, ceiling: Float): Float {
+        return ceiling * tanh((value.coerceAtLeast(0f)) / ceiling)
     }
 
     private fun computeOnsetScore(
@@ -281,7 +294,8 @@ class AudioEngine {
         }
         variance /= 256f
 
-        val waveGain = if (gain <= 1.0f) gain * 0.78f else 0.78f * sqrt(gain)
+        val safeGain = gain.coerceIn(0.6f, 2.2f)
+        val waveGain = if (safeGain <= 1.0f) safeGain * 0.78f else 0.78f * sqrt(safeGain)
 
         if (variance > 1.2f) {
             for (i in 0 until 256) {

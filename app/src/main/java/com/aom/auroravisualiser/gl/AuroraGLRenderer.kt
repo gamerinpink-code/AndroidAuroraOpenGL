@@ -22,6 +22,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         private const val TOTAL_FIREFLY_POINTS = FIREFLY_COUNT * FIREFLY_TRAIL_STEPS
         // Attributes per vertex: x, y, size, alpha, colorMix
         private const val FLOATS_PER_FIREFLY_VERTEX = 5
+        private const val MAX_SHOCK_RINGS = 4
     }
 
     private val quadVertices: FloatBuffer = ByteBuffer
@@ -114,6 +115,15 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var shipHigh = 0f
     private var shipBeat = 0f
 
+    // Discrete beat-synced subspace shockwave rings for Stardust Warp (zero per-frame allocs)
+    private val shockRingAge = FloatArray(MAX_SHOCK_RINGS) { 99f }
+    private val shockRingAmp = FloatArray(MAX_SHOCK_RINGS) { 0f }
+    private val shockRingData = FloatArray(MAX_SHOCK_RINGS * 4)
+    private var nextShockRingIdx = 0
+    private var prevRawBeat = 0f
+    private var timeSinceLastRingSec = 10f
+    private var wasStardust = false
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
 
@@ -195,7 +205,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val tempoLerp = if (instantActivity > smoothedTempoEnergy) dt * 2.8f else dt * 1.05f
         smoothedTempoEnergy += (instantActivity - smoothedTempoEnergy) * tempoLerp.coerceIn(0f, 1f)
 
-        phase += dt * (0.95f + smoothedTempoEnergy * 1.25f)
+        phase += dt * (0.90f + smoothedTempoEnergy.coerceAtMost(1.45f) * 0.85f)
         if (phase > 6283.185f) {
             phase -= 6283.185f
         }
@@ -229,6 +239,52 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
         // Compute Stardust Warp hero chase camera once so background starfield & 3D mesh align 1:1
         val isStardust = (presetIdx == STARDUST_PRESET_INDEX)
+        if (isStardust != wasStardust) {
+            for (i in 0 until MAX_SHOCK_RINGS) {
+                shockRingAge[i] = 99f
+                shockRingAmp[i] = 0f
+            }
+            timeSinceLastRingSec = 10f
+            wasStardust = isStardust
+        }
+        timeSinceLastRingSec += dt
+        if (isStardust) {
+            if (beat > 0.48f && (beat - prevRawBeat) > 0.12f && timeSinceLastRingSec >= 0.30f) {
+                shockRingAge[nextShockRingIdx] = 0f
+                shockRingAmp[nextShockRingIdx] = beat.coerceIn(0.55f, 1.0f)
+                nextShockRingIdx = (nextShockRingIdx + 1) % MAX_SHOCK_RINGS
+                timeSinceLastRingSec = 0f
+            }
+            val ringRate = 0.42f + shipBass.coerceAtMost(1.4f) * 0.15f
+            for (i in 0 until MAX_SHOCK_RINGS) {
+                val base = i * 4
+                val age = shockRingAge[i]
+                if (age < 1.0f) {
+                    val nextAge = age + dt * ringRate
+                    shockRingAge[i] = nextAge
+                    if (nextAge < 1.0f) {
+                        val fadeIn = (nextAge / 0.06f).coerceIn(0f, 1f)
+                        val smoothIn = fadeIn * fadeIn * (3f - 2f * fadeIn)
+                        val fadeOut = (1f - nextAge).pow(1.45f)
+                        shockRingData[base] = 0.018f + nextAge.pow(0.78f) * 1.18f
+                        shockRingData[base + 1] = shockRingAmp[i] * smoothIn * fadeOut
+                        shockRingData[base + 2] = 0.022f + nextAge * 0.072f
+                        shockRingData[base + 3] = nextAge
+                    } else {
+                        shockRingData[base] = -1f
+                        shockRingData[base + 1] = 0f
+                        shockRingData[base + 2] = 0.03f
+                        shockRingData[base + 3] = 1f
+                    }
+                } else {
+                    shockRingData[base] = -1f
+                    shockRingData[base + 1] = 0f
+                    shockRingData[base + 2] = 0.03f
+                    shockRingData[base + 3] = 1f
+                }
+            }
+        }
+        prevRawBeat = beat
         var camPosX = 0f; var camPosY = 0f; var camPosZ = -4f
         var rightX = 1f; var rightY = 0f; var rightZ = 0f
         var upX = 0f; var upY = 1f; var upZ = 0f
@@ -343,6 +399,10 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCamUp"), upX, upY, upZ)
             GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCamFwd"), fwdX, fwdY, fwdZ)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uFovScale"), fovScale)
+            val ringLoc = GLES30.glGetUniformLocation(program, "uShockRings")
+            if (ringLoc >= 0) {
+                GLES30.glUniform4fv(ringLoc, MAX_SHOCK_RINGS, shockRingData, 0)
+            }
         }
 
         GLES30.glEnableVertexAttribArray(0)

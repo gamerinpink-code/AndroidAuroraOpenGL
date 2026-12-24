@@ -285,7 +285,7 @@ object Presets {
         }
     """
 
-    // 3. Oscilloscope Beam (Full screen edge-to-edge + billowing streaming smoke)
+    // 3. Oscilloscope Beam (75% width floating beam with soft tapered fade & streaming smoke)
     private const val OSCILLOSCOPE_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -306,9 +306,9 @@ object Presets {
             return clamp(0.5 + 0.42 * (w1 + w2 + w3), 0.0, 1.0);
         }
 
-        // Uniform cubic B-spline interpolation across the 256-sample waveform texture
-        // Eliminates piecewise-linear kinks and stair-stepping on crisp thin beams
-        float sampleWaveBSpline(float x) {
+        // Uniform cubic B-spline value (x) and analytical derivative dVal/dwx (y)
+        // Uses only 4 texture fetches per pixel (3x faster than finite differences!)
+        vec2 sampleWaveBSplineWithDeriv(float x) {
             float pos = clamp(x, 0.0, 1.0) * 255.0;
             float i = floor(pos);
             float f = pos - i;
@@ -326,78 +326,110 @@ object Presets {
             float s2 = texture(uWaveform, vec2(t2, 0.5)).r;
             float s3 = texture(uWaveform, vec2(t3, 0.5)).r;
 
+            float oneMinusF = 1.0 - f;
             float b0 = (-f3 + 3.0 * f2 - 3.0 * f + 1.0) / 6.0;
             float b1 = (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0;
             float b2 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0;
             float b3 = f3 / 6.0;
 
-            return (s0 * b0 + s1 * b1 + s2 * b2 + s3 * b3) - 0.5;
+            float db0 = -0.5 * oneMinusF * oneMinusF;
+            float db1 = 1.5 * f2 - 2.0 * f;
+            float db2 = -1.5 * f2 + f + 0.5;
+            float db3 = 0.5 * f2;
+
+            float val = (s0 * b0 + s1 * b1 + s2 * b2 + s3 * b3) - 0.5;
+            float dValDwx = (s0 * db0 + s1 * db1 + s2 * db2 + s3 * db3) * 255.0;
+            return vec2(val, dValDwx);
         }
 
         void main() {
             float aspect = uResolution.x / max(uResolution.y, 1.0);
             vec2 p = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
 
-            // Energetic, smooth see-saw tilt (~±8° to ±13° with subtle beat rock, capped safely inside frame)
-            float tiltAmp = 0.145 + clamp(uBass, 0.0, 1.0) * 0.075;
+            // Smooth see-saw tilt (~±10° cruise to ~±18° peak), showcased inside 75% width
+            float tiltAmp = 0.175 + clamp(uBass, 0.0, 1.0) * 0.075;
             float tilt = sin(uPhase * 0.44) * tiltAmp
                        + cos(uPhase * 0.27) * 0.032
-                       + sin(uPhase * 0.92) * clamp(uBeat, 0.0, 1.0) * 0.04;
+                       + sin(uPhase * 0.92) * clamp(uBeat, 0.0, 1.0) * 0.035;
             float ca = cos(tilt);
             float sa = sin(tilt);
             vec2 rp = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
-            rp.y += sin(uPhase * 0.36) * 0.025;
+            rp.y += sin(uPhase * 0.36) * 0.022;
 
-            // Generous horizontal span keeps the waveform filling edge-to-edge even into screen corners at max tilt
-            float halfSpan = 0.5 * aspect * 1.14;
+            // 75% screen width floating beam + immediate early-out to pure OLED black outside span
+            float halfSpan = 0.5 * aspect * 0.75;
             float wx = (rp.x + halfSpan) / (2.0 * halfSpan);
-            float waveAmp = 0.24 + min(uBass, 1.4) * 0.13 + min(uBeat, 1.0) * 0.05;
+            if (wx <= 0.0 || wx >= 1.0) {
+                fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                return;
+            }
 
-            // Analytical slope normalization gives true perpendicular distance for uniform crispness everywhere
-            float eps = 0.0035;
-            float yCenter = sampleWaveBSpline(wx) * waveAmp;
-            float yLeft   = sampleWaveBSpline(wx - eps) * waveAmp;
-            float yRight  = sampleWaveBSpline(wx + eps) * waveAmp;
-            float dWaveDwx = (yRight - yLeft) / (2.0 * eps);
+            float bassC = clamp(uBass, 0.0, 1.45);
+            float midC = clamp(uMid, 0.0, 1.45);
+            float highC = clamp(uHigh, 0.0, 1.45);
+            float beatC = clamp(uBeat, 0.0, 1.0);
+
+            // Smooth tapered envelope on both ends: amplitude & glow pinch gently into OLED black
+            float uL = clamp(wx / 0.14, 0.0, 1.0);
+            float uR = clamp((1.0 - wx) / 0.14, 0.0, 1.0);
+            float envL = uL * uL * (3.0 - 2.0 * uL);
+            float envR = uR * uR * (3.0 - 2.0 * uR);
+            float ampEnv = envL * envR;
+            float dEnvL = (6.0 * uL * (1.0 - uL)) / 0.14;
+            float dEnvR = -(6.0 * uR * (1.0 - uR)) / 0.14;
+            float dAmpEnvDwx = dEnvL * envR + envL * dEnvR;
+
+            float endFade = smoothstep(0.0, 0.11, wx) * (1.0 - smoothstep(0.89, 1.0, wx));
+
+            float waveAmp = 0.25 + bassC * 0.12 + beatC * 0.05;
+            vec2 waveSample = sampleWaveBSplineWithDeriv(wx);
+            float wVal = waveSample.x;
+            float dwDwx = waveSample.y;
+
+            float yCenter = wVal * waveAmp * ampEnv;
+            float dWaveDwx = waveAmp * (dwDwx * ampEnv + wVal * dAmpEnvDwx);
             float slope = dWaveDwx / (2.0 * halfSpan);
 
             float dy = rp.y - yCenter;
             float perpDist = abs(dy) / sqrt(1.0 + slope * slope);
 
-            // Subtle, curling ambient smoke trailing gently off the waveform
-            float tSmoke = uFlowTime * 0.58;
-            vec2 sUvA = vec2(rp.x * 2.35 - tSmoke * 0.42, dy * 4.4 - tSmoke * 0.88);
-            vec2 sUvB = vec2(rp.x * 3.75 + tSmoke * 0.28, dy * 6.0 - tSmoke * 1.18);
-            float s1 = smokeCurl(sUvA, tSmoke);
-            float s2 = smokeCurl(sUvB, -tSmoke * 0.78);
-            float smokeTex = pow(max(s1 * s2, 0.0), 1.35);
+            vec3 col = vec3(0.0);
 
+            // Gate curling ambient smoke strictly behind plumeMask so empty dark pixels skip all 16 trig ops
             float absDy = abs(dy);
             float upBias = smoothstep(-0.02, 0.05, dy);
-            float decayRate = mix(11.5 - uBass * 2.0, 5.2 - uMid * 1.4, upBias);
+            float decayRate = mix(13.0 - bassC * 1.8, 8.2 - midC * 1.1, upBias);
             float plumeMask = exp(-absDy * decayRate)
                             * smoothstep(0.004, 0.036, absDy)
-                            * mix(0.45, 1.0, upBias);
-            float smokeVal = plumeMask * smokeTex * (0.48 + uMid * 0.42 + uHigh * 0.30 + uBeat * 0.22);
+                            * mix(0.45, 1.0, upBias)
+                            * endFade;
 
-            vec3 col = vec3(0.0);
-            float palGrad = clamp(wx, 0.0, 1.0);
-            vec3 smokeCol = mix(uPalette[3], uPalette[2], 0.5 + 0.5 * sin(uPhase * 0.24 + rp.x * 2.4));
-            col += smokeCol * smokeVal * 0.68;
+            if (plumeMask > 0.015) {
+                float smokeFade = smoothstep(0.015, 0.055, plumeMask);
+                float tSmoke = uFlowTime * 0.58;
+                vec2 sUvA = vec2(rp.x * 2.55 - tSmoke * 0.42, dy * 4.4 - tSmoke * 0.88);
+                vec2 sUvB = vec2(rp.x * 4.05 + tSmoke * 0.28, dy * 6.0 - tSmoke * 1.18);
+                float s1 = smokeCurl(sUvA, tSmoke);
+                float s2 = smokeCurl(sUvB, -tSmoke * 0.78);
+                float smokeTex = pow(max(s1 * s2, 0.0), 1.35);
+                float smokeVal = plumeMask * smokeFade * smokeTex * (0.48 + midC * 0.40 + highC * 0.28 + beatC * 0.20);
+                vec3 smokeCol = mix(uPalette[3], uPalette[2], 0.5 + 0.5 * sin(uPhase * 0.24 + rp.x * 2.6));
+                col += smokeCol * smokeVal * 0.68;
+            }
 
-            // Razor-crisp constant-width beam with resolution-aware anti-aliasing
+            // Razor-crisp constant-width beam pinching gently down toward both faded tips
             float px = 1.0 / max(uResolution.y, 1.0);
             float aa = max(px * 1.15, 0.00075);
-            float coreHalf = 0.00145;
-            float coreBeam = 1.0 - smoothstep(max(coreHalf - aa, 0.0), coreHalf + aa, perpDist);
-            float innerGlow = exp(-perpDist * (115.0 - uBass * 22.0));
-            float outerAura = exp(-perpDist * (24.0 - uBass * 5.0));
+            float coreHalf = 0.00145 * mix(0.45, 1.0, endFade);
+            float coreBeam = (1.0 - smoothstep(max(coreHalf - aa, 0.0), coreHalf + aa, perpDist)) * endFade;
+            float innerGlow = exp(-perpDist * (115.0 - bassC * 20.0)) * endFade;
+            float outerAura = exp(-perpDist * (24.0 - bassC * 4.5)) * endFade;
 
-            vec3 glowCol = mix(uPalette[1], uPalette[2], palGrad);
+            vec3 glowCol = mix(uPalette[1], uPalette[2], wx);
             vec3 hotCore = mix(uPalette[1], vec3(1.0, 0.99, 0.96), 0.86);
 
-            col += glowCol * (outerAura * (0.14 + uBass * 0.10) + innerGlow * (0.58 + uBeat * 0.22));
-            col += hotCore * coreBeam * (1.28 + uBeat * 0.26);
+            col += glowCol * (outerAura * (0.14 + bassC * 0.10) + innerGlow * (0.58 + beatC * 0.22));
+            col += hotCore * coreBeam * (1.28 + beatC * 0.26);
 
             col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
@@ -441,8 +473,7 @@ object Presets {
         }
     """
 
-    // 5. Stardust Warp (True 3D Raymarched Starship + 3D Volumetric Nacelle Warp Trails + 3D Perspective Star Tunnel)
-    // Lightweight OLED deep-space warp starfield & nebula backdrop (3D ship renders as native GLES 3.0 mesh!)
+    // 5. Stardust Warp (OLED Deep-Space Starfield + Subspace Shockwave Rings + Native 3D Starship)
     private const val STARDUST_SHADER = """#version 300 es
         precision highp float;
         out vec4 fragColor;
@@ -455,6 +486,7 @@ object Presets {
         uniform vec3 uCamUp;
         uniform vec3 uCamFwd;
         uniform float uFovScale;
+        uniform vec4 uShockRings[4]; // x=radius, y=intensity, z=width, w=hueMix (0..1)
 
         float hash21(vec2 p) {
             p = fract(p * vec2(123.34, 456.21));
@@ -462,34 +494,49 @@ object Presets {
             return fract(p.x * p.y);
         }
 
-        float valueNoise(vec2 p) {
-            vec2 i = floor(p);
-            vec2 f = fract(p);
-            vec2 u = f * f * (3.0 - 2.0 * f);
-            return mix(
-                mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-                mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-                u.y
-            );
-        }
-
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
             vec3 rd = normalize(uCamRight * uv.x + uCamUp * uv.y + uCamFwd * uFovScale);
 
-            // Deep OLED space background + subtle distant nebula wisps aligned with warp axis (+Z)
+            float bassC = clamp(uBass, 0.0, 1.45);
+            float highC = clamp(uHigh, 0.0, 1.45);
+            float beatC = clamp(uBeat, 0.0, 1.0);
+
+            // Pure OLED black deep space aligned strictly with warp axis (+Z)
             vec2 tunnelPlane = rd.xy / max(rd.z, 0.10);
             float rad = length(tunnelPlane);
-            float ang = atan(tunnelPlane.y, tunnelPlane.x);
 
-            vec3 col = uPalette[0] * 0.08;
-            float nebA = valueNoise(vec2(ang * 2.2, rad * 1.4 - uFlowTime * 0.10));
-            float nebB = valueNoise(vec2(ang * 4.5 + 3.1, rad * 2.8 - uFlowTime * 0.18));
-            float nebMask = pow(max(nebA * nebB, 0.0), 1.9) * smoothstep(0.05, 0.45, rad) * exp(-rad * 0.52);
-            col += mix(uPalette[3], uPalette[0] * 2.2, 0.45) * nebMask * (0.28 + uMid * 0.25 + uBass * 0.18);
+            vec3 col = vec3(0.0);
 
-            // Faint warp vanishing point shimmer far ahead
-            col += mix(uPalette[2], uPalette[1], 0.40) * exp(-rad * 3.8) * (0.04 + uBass * 0.06);
+            // Punchy vanishing-point Doppler core + soft outer warp halo (grid-free!)
+            vec3 coreWarpCol = mix(uPalette[1], vec3(0.92, 0.97, 1.0), 0.58);
+            vec3 haloWarpCol = mix(uPalette[2], uPalette[3], 0.42);
+            float innerCore = exp(-rad * 8.2) * (0.14 + bassC * 0.22 + beatC * 0.18);
+            float outerHalo = exp(-rad * 2.55) * (0.045 + bassC * 0.085 + beatC * 0.055);
+            col += coreWarpCol * innerCore + haloWarpCol * outerHalo;
+
+            // Beat-synced expanding subspace shockwave rings (seam-free pure radial shells!)
+            float ringStarBoost = 0.0;
+            for (int i = 0; i < 4; i++) {
+                float r = uShockRings[i].x;
+                float amp = uShockRings[i].y;
+                if (amp > 0.002 && r > 0.0) {
+                    float w = max(uShockRings[i].z, 0.012);
+                    float hue = uShockRings[i].w;
+                    float dist = rad - r;
+                    // Steep bright leading crest with softer trailing subspace wake inside the ring
+                    float effW = (dist > 0.0) ? (w * 0.55) : (w * 1.65);
+                    float shell = exp(-(dist * dist) / (effW * effW));
+                    float crest = exp(-(dist * dist) / (w * w * 0.085));
+
+                    vec3 ringTint = mix(uPalette[1], uPalette[2], hue * 0.72);
+                    ringTint = mix(ringTint, uPalette[3], smoothstep(0.45, 1.0, hue) * 0.35);
+                    vec3 crestTint = mix(ringTint, vec3(0.94, 0.98, 1.0), 0.62);
+
+                    col += (ringTint * shell * 0.28 + crestTint * crest * 0.54) * amp;
+                    ringStarBoost += shell * amp;
+                }
+            }
 
             // 5-layer perspective starfield warp tunnel aligned strictly with ship velocity (+Z)
             vec2 radialDir = (rad > 0.0001) ? (tunnelPlane / rad) : vec2(0.0, 1.0);
@@ -497,7 +544,7 @@ object Presets {
 
             for (int layer = 0; layer < 5; layer++) {
                 float fl = float(layer);
-                float depth = fract(fl * 0.20 + uFlowTime * 0.36);
+                float depth = fract(fl * 0.20 + uFlowTime * 0.38);
                 float zScale = mix(18.0, 1.15, depth);
                 float fade = smoothstep(0.0, 0.16, depth) * (1.0 - smoothstep(0.84, 1.0, depth));
 
@@ -506,25 +553,26 @@ object Presets {
                 vec2 gv = fract(starSpace) - 0.5;
                 float rnd = hash21(id + fl * 11.3);
 
-                if (rnd > 0.68) {
+                if (rnd > 0.65) {
                     vec2 offset = vec2(rnd - 0.5, fract(rnd * 27.3) - 0.5) * 0.66;
                     vec2 delta = gv - offset;
                     float along = dot(delta, radialDir);
                     float perp = dot(delta, tangDir);
 
-                    float streakLen = 0.015 + depth * (0.08 + uBass * 0.13 + uBeat * 0.12) * min(rad, 1.8) * 1.45;
+                    float streakLen = 0.018 + depth * (0.095 + bassC * 0.155 + beatC * 0.145) * min(rad, 1.8) * 1.48;
                     float width = mix(0.014, 0.025, depth);
                     float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
                     float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
-                    float hotCore = (1.0 - smoothstep(0.0, width * 0.40, dStreak)) * fade;
+                    float hotCore = (1.0 - smoothstep(0.0, width * 0.42, dStreak)) * fade;
 
-                    vec3 starTint = (rnd > 0.90) ? uPalette[1] : ((rnd > 0.80) ? uPalette[2] : mix(uPalette[3], vec3(0.82, 0.92, 1.0), 0.55));
-                    col += mix(starTint, vec3(1.0), hotCore * 0.85) * starMask * (1.05 + uHigh * 0.55 + uBeat * 0.45);
+                    vec3 starTint = (rnd > 0.90) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.84, 0.93, 1.0), 0.60));
+                    float boost = 1.15 + highC * 0.60 + beatC * 0.52 + ringStarBoost * 0.55;
+                    col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost;
                 }
             }
 
             // Soft-shoulder tone mapping matching 3D hull shader
-            col = col / (1.0 + col * 0.26);
+            col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
         }
     """
@@ -616,7 +664,7 @@ object Presets {
             float fresnel = pow(clamp(1.0 - max(dot(n, viewDir), 0.0), 0.0, 1.0), 3.3);
 
             float dNacLight = length(symP - vec3(0.72, 0.24, -0.78));
-            float plasmaBounce = exp(-dNacLight * 1.95) * (0.55 + uBass * 0.35 + uBeat * 0.45);
+            float plasmaBounce = exp(-dNacLight * 1.90) * (0.68 + uBass * 0.44 + uBeat * 0.58);
             vec3 litCol = baseHull * (0.10 + keyDiff * 0.78 + fillDiff) * ao
                         + enginePlasmaCol * baseHull * plasmaBounce * 0.85
                         + vec3(0.92, 0.96, 1.0) * spec * (0.72 + uHigh * 0.24) * ao
@@ -668,8 +716,8 @@ object Presets {
                 float core = 1.0 - smoothstep(0.0, 0.28, dR);
                 float ring = 1.0 - smoothstep(0.0, 0.12, abs(dR - 0.62));
                 vec3 defCol = mix(uPalette[1], vec3(0.35, 0.82, 1.0), 0.60);
-                emissive += defCol * (dishGlow * 1.4 + ring * 0.85) * (1.0 + uBass * 0.55)
-                          + vec3(0.90, 0.97, 1.0) * core * (1.2 + uBeat * 0.75);
+                emissive += defCol * (dishGlow * 1.55 + ring * 1.0) * (1.0 + uBass * 0.62)
+                          + vec3(0.90, 0.97, 1.0) * core * (1.35 + uBeat * 0.85);
             }
             // Part 7: Twin warp nacelle side & top plasma field grilles
             else if (abs(part - 7.0) < 0.2) {
@@ -678,7 +726,7 @@ object Presets {
                 float topGrille = inNacZ * (1.0 - smoothstep(0.012, 0.030, abs(symP.x - 0.72))) * smoothstep(0.60, 0.88, n.y);
                 float plasmaWave = 0.72 + 0.28 * sin(p.z * 26.0 + uFlowTime * 16.0);
                 float grilleGlow = max(sideGrille, topGrille * 0.68) * plasmaWave;
-                emissive += mix(enginePlasmaCol, vec3(1.0), 0.34) * grilleGlow * (1.75 + uHigh * 0.55 + uBeat * 0.85);
+                emissive += mix(enginePlasmaCol, vec3(1.0), 0.36) * grilleGlow * (1.95 + uHigh * 0.65 + uBeat * 1.0);
             }
             // Part 8: Twin glowing Bussard front collector domes
             else if (abs(part - 8.0) < 0.2) {
@@ -693,12 +741,12 @@ object Presets {
                 float dNoz = length(vec2((symP.x - 0.72) / 0.048, (p.y - 0.24) / 0.056));
                 float core = 1.0 - smoothstep(0.0, 0.88, dNoz);
                 litCol *= 0.15;
-                emissive += mix(enginePlasmaCol, vec3(1.0, 0.98, 1.0), 0.68 * core)
-                          * (1.8 + core * 1.4) * (1.0 + uBass * 0.45 + uBeat * 0.55);
+                emissive += mix(enginePlasmaCol, vec3(1.0, 0.98, 1.0), 0.70 * core)
+                          * (2.0 + core * 1.55) * (1.0 + uBass * 0.54 + uBeat * 0.65);
             }
 
             vec3 col = litCol + emissive;
-            col = col / (1.0 + col * 0.26);
+            col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
         }
     """
@@ -791,15 +839,15 @@ object Presets {
             if (type < 0.5) {
                 coreCol = mix(enginePlasmaCol, vec3(1.0, 0.98, 1.0), 0.62);
                 haloCol = mix(uPalette[1], uPalette[3], 0.40);
-                gain = 1.15;
+                gain = 1.28;
             } else if (type < 1.5) {
                 coreCol = mix(uPalette[2], vec3(0.85, 0.94, 1.0), 0.40);
                 haloCol = enginePlasmaCol;
-                gain = 0.62;
+                gain = 0.72;
             } else {
                 coreCol = mix(vec3(1.0, 0.48, 0.22), uPalette[1], 0.35);
                 haloCol = mix(vec3(1.0, 0.24, 0.12), uPalette[3], 0.40);
-                gain = 1.05;
+                gain = 1.15;
             }
 
             vec3 col = (coreCol * core * 1.35 + haloCol * halo * 0.72) * nozzleIn * tailOut * gain;
@@ -868,7 +916,7 @@ object Presets {
             } else {
                 vec3 enginePlasmaCol = mix(uPalette[1], uPalette[2], 0.35 + 0.25 * sin(uPhase * 1.5));
                 tint = mix(enginePlasmaCol, vec3(1.0, 0.98, 1.0), 0.62);
-                amp = 0.85 + uBass * 0.35 + uBeat * 0.50;
+                amp = 0.95 + uBass * 0.45 + uBeat * 0.62;
             }
 
             vec3 col = tint * (pin * 1.65 + glow * 0.45) * amp;

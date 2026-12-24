@@ -59,7 +59,7 @@ class MainActivity : AppCompatActivity() {
     private var lastInputWasTouch = false
 
     // Gain steps cycled with short press of OK / Center button or Double Tap
-    private val gainSteps = floatArrayOf(0.6f, 1.0f, 1.4f, 2.0f, 2.8f, 3.6f)
+    private val gainSteps = floatArrayOf(0.6f, 0.9f, 1.2f, 1.5f, 1.8f, 2.2f)
     private val slideshowIntervalMs = 120_000L // 2 minutes
 
     private val slideshowRunnable = object : Runnable {
@@ -83,7 +83,11 @@ class MainActivity : AppCompatActivity() {
 
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
         paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
-        gainValue = prefs.getFloat("audio_gain", 1.0f).coerceIn(0.2f, 4.0f)
+        val savedGain = prefs.getFloat("audio_gain", 1.0f)
+        gainValue = savedGain.coerceIn(0.6f, 2.2f)
+        if (savedGain != gainValue) {
+            prefs.edit().putFloat("audio_gain", gainValue).apply()
+        }
         slideshowEnabled = prefs.getBoolean("slideshow_enabled", false)
         audioEngine.gain = gainValue
 
