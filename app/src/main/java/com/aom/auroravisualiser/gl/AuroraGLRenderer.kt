@@ -22,7 +22,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         private const val TOTAL_FIREFLY_POINTS = FIREFLY_COUNT * FIREFLY_TRAIL_STEPS
         // Attributes per vertex: x, y, size, alpha, colorMix
         private const val FLOATS_PER_FIREFLY_VERTEX = 5
-        private const val MAX_SHOCK_RINGS = 4
+        private const val MAX_SHOCK_RINGS = 2
     }
 
     private val quadVertices: FloatBuffer = ByteBuffer
@@ -249,13 +249,13 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         }
         timeSinceLastRingSec += dt
         if (isStardust) {
-            if (beat > 0.48f && (beat - prevRawBeat) > 0.12f && timeSinceLastRingSec >= 0.30f) {
+            if (beat > 0.62f && (beat - prevRawBeat) > 0.16f && timeSinceLastRingSec >= 0.95f) {
                 shockRingAge[nextShockRingIdx] = 0f
-                shockRingAmp[nextShockRingIdx] = beat.coerceIn(0.55f, 1.0f)
+                shockRingAmp[nextShockRingIdx] = beat.coerceIn(0.50f, 0.95f)
                 nextShockRingIdx = (nextShockRingIdx + 1) % MAX_SHOCK_RINGS
                 timeSinceLastRingSec = 0f
             }
-            val ringRate = 0.42f + shipBass.coerceAtMost(1.4f) * 0.15f
+            val ringRate = 0.36f + shipBass.coerceAtMost(1.4f) * 0.12f
             for (i in 0 until MAX_SHOCK_RINGS) {
                 val base = i * 4
                 val age = shockRingAge[i]
@@ -263,12 +263,12 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
                     val nextAge = age + dt * ringRate
                     shockRingAge[i] = nextAge
                     if (nextAge < 1.0f) {
-                        val fadeIn = (nextAge / 0.06f).coerceIn(0f, 1f)
+                        val fadeIn = (nextAge / 0.14f).coerceIn(0f, 1f)
                         val smoothIn = fadeIn * fadeIn * (3f - 2f * fadeIn)
-                        val fadeOut = (1f - nextAge).pow(1.45f)
-                        shockRingData[base] = 0.018f + nextAge.pow(0.78f) * 1.18f
+                        val fadeOut = (1f - nextAge).pow(2.0f)
+                        shockRingData[base] = 0.03f + nextAge.pow(0.82f) * 0.78f
                         shockRingData[base + 1] = shockRingAmp[i] * smoothIn * fadeOut
-                        shockRingData[base + 2] = 0.022f + nextAge * 0.072f
+                        shockRingData[base + 2] = 0.048f + nextAge * 0.115f
                         shockRingData[base + 3] = nextAge
                     } else {
                         shockRingData[base] = -1f

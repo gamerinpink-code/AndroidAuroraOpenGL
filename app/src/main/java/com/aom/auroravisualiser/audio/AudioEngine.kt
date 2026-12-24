@@ -49,6 +49,7 @@ class AudioEngine {
     private val silenceExitThreshold = 0.0032f
 
     fun start() {
+        if (visualizer != null) return
         stop()
         callbackActive = false
         lastActiveAudioMs = SystemClock.elapsedRealtime()

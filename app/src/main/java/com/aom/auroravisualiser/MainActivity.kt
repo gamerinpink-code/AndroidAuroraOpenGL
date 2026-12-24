@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.GestureDetector
@@ -20,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -46,7 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var albumArtView: ImageView
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
-    private lateinit var splashOverlay: FrameLayout
+    private lateinit var splashOverlay: SplashOverlayView
     private lateinit var gestureDetector: GestureDetector
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -58,9 +60,46 @@ class MainActivity : AppCompatActivity() {
     private var longPressHandled = false
     private var lastInputWasTouch = false
 
+    // Bulletproof splash & permission lifecycle state
+    private var isActivityResumed = false
+    private var permissionDialogActive = false
+    private var pausedForPermission = false
+    private var splashDone = false
+    private var splashDismissing = false
+    private var splashDismissScheduled = false
+    private var splashResumeImmediate = false
+    private var splashPostPermMode = false
+    private var splashResumeTickMs = 0L
+    private var splashActiveElapsedMs = 0L
+    private var splashMinAfterPermMs = 0L
+
+    private val splashDurationMs = 2650L
+    private val splashPostPermHoldMs = 1400L
+    private val splashFadeMs = 650L
+
     // Gain steps cycled with short press of OK / Center button or Double Tap
     private val gainSteps = floatArrayOf(0.6f, 0.9f, 1.2f, 1.5f, 1.8f, 2.2f)
     private val slideshowIntervalMs = 120_000L // 2 minutes
+
+    private val nowPlayingListener: (TrackInfo) -> Unit = { track ->
+        runOnUiThread { showNowPlayingBanner(track) }
+    }
+
+    private val splashDismissRunnable = Runnable {
+        splashDismissScheduled = false
+        dismissSplash(quick = false)
+    }
+
+    private val notifPromptRunnable = Runnable {
+        if (!isActivityResumed || isFinishing || isDestroyed) return@Runnable
+        if (!isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)) {
+            prefs.edit().putBoolean("prompted_notif_access", true).apply()
+            try {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     private val slideshowRunnable = object : Runnable {
         override fun run() {
@@ -179,39 +218,15 @@ class MainActivity : AppCompatActivity() {
             ))
         }
 
-        // Sleek, dark OLED AoM Splash Screen (1.8 seconds on launch)
-        val aomTitle = TextView(this).apply {
-            text = "AoM"
-            setTextColor(Color.WHITE)
-            textSize = 72f
-            letterSpacing = 0.22f
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setShadowLayer(28f, 0f, 0f, Color.argb(220, 180, 70, 255))
-        }
-        val aomSub = TextView(this).apply {
-            text = "AURORA VISUALISER"
-            setTextColor(Color.argb(185, 220, 200, 255))
-            textSize = 14f
-            letterSpacing = 0.45f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 0)
-        }
-        val splashColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            addView(aomTitle)
-            addView(aomSub)
-        }
-        splashOverlay = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
+        // Animated OLED AoM Splash Screen (pure #000000 background + aurora ribbons + shimmer ring)
+        splashOverlay = SplashOverlayView(this).apply {
             alpha = 1f
-            addView(splashColumn, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            ))
+            setProgressTarget(splashDurationMs / 1000f)
+            setOnClickListener {
+                if (!permissionDialogActive && splashActiveElapsedMs >= 500L) {
+                    dismissSplash(quick = true)
+                }
+            }
         }
 
         val root = FrameLayout(this).apply {
@@ -245,28 +260,77 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(root)
 
-        NowPlayingBus.listener = { track ->
-            runOnUiThread { showNowPlayingBanner(track) }
-        }
+        NowPlayingBus.listener = nowPlayingListener
         NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
 
-        ensurePermissions()
         applySelection(showBanner = false)
+        ensurePermissions()
+    }
 
-        // Smoothly fade out the AoM splash screen after 1.8s
-        mainHandler.postDelayed({
-            splashOverlay.animate()
-                .alpha(0f)
-                .setDuration(600)
-                .withEndAction {
-                    splashOverlay.visibility = View.GONE
-                    applySelection(showBanner = true)
-                }
-                .start()
-        }, 1800L)
+    private fun hasRecordAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+    }
 
-        if (slideshowEnabled) {
-            mainHandler.postDelayed(slideshowRunnable, slideshowIntervalMs)
+    private fun scheduleSplashDismissIfReady() {
+        if (splashDone || splashDismissing || permissionDialogActive || !isActivityResumed) return
+        if (splashResumeImmediate) {
+            splashResumeImmediate = false
+            dismissSplash(quick = true)
+            return
+        }
+        if (splashDismissScheduled) return
+
+        val remainingMs = if (splashPostPermMode) {
+            val elapsedSincePerm = (splashActiveElapsedMs - splashMinAfterPermMs).coerceAtLeast(0L)
+            (splashPostPermHoldMs - elapsedSincePerm).coerceAtLeast(0L)
+        } else {
+            (splashDurationMs - splashActiveElapsedMs).coerceAtLeast(0L)
+        }
+
+        splashDismissScheduled = true
+        mainHandler.postDelayed(splashDismissRunnable, remainingMs)
+    }
+
+    private fun dismissSplash(quick: Boolean) {
+        if (splashDone || splashDismissing || !::splashOverlay.isInitialized) return
+        if (!isActivityResumed) {
+            splashResumeImmediate = true
+            return
+        }
+        splashDismissing = true
+        splashDismissScheduled = false
+        mainHandler.removeCallbacks(splashDismissRunnable)
+
+        val fadeDuration = if (quick) 280L else splashFadeMs
+        splashOverlay.animate().cancel()
+        splashOverlay.animate()
+            .alpha(0f)
+            .scaleX(if (quick) 1.02f else 1.045f)
+            .scaleY(if (quick) 1.02f else 1.045f)
+            .setDuration(fadeDuration)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { finishSplash() }
+            .start()
+    }
+
+    private fun finishSplash() {
+        if (splashDone || isFinishing || isDestroyed) return
+        splashDone = true
+        splashDismissing = false
+        splashDismissScheduled = false
+        splashOverlay.stopAnimation()
+        splashOverlay.visibility = View.GONE
+        glView.requestFocus()
+        applySelection(showBanner = true)
+        maybeScheduleNotificationAccessPrompt()
+    }
+
+    private fun maybeScheduleNotificationAccessPrompt() {
+        if (!isActivityResumed || isFinishing || isDestroyed) return
+        if (!isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)) {
+            mainHandler.removeCallbacks(notifPromptRunnable)
+            mainHandler.postDelayed(notifPromptRunnable, 1500L)
         }
     }
 
@@ -325,7 +389,7 @@ class MainActivity : AppCompatActivity() {
         glView.isFocusable = true
         glView.isFocusableInTouchMode = true
         glView.setOnTouchListener { _, event ->
-            if (::splashOverlay.isInitialized && splashOverlay.visibility == View.VISIBLE) {
+            if (!splashDone) {
                 return@setOnTouchListener false
             }
             gestureDetector.onTouchEvent(event)
@@ -362,25 +426,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensurePermissions() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            == PackageManager.PERMISSION_GRANTED
-        ) {
+        if (hasRecordAudioPermission()) {
+            permissionDialogActive = false
+            pausedForPermission = false
             audioEngine.start()
-            promptNotificationAccessIfNeeded()
         } else {
+            permissionDialogActive = true
+            splashOverlay.showWaitingHeroFrame()
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-        }
-    }
-
-    private fun promptNotificationAccessIfNeeded() {
-        if (!isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)) {
-            prefs.edit().putBoolean("prompted_notif_access", true).apply()
-            mainHandler.postDelayed({
-                try {
-                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                } catch (_: Exception) {
-                }
-            }, 2400L)
         }
     }
 
@@ -429,15 +482,63 @@ class MainActivity : AppCompatActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 101) {
+            permissionDialogActive = false
+            pausedForPermission = false
+            splashPostPermMode = true
+            splashMinAfterPermMs = splashActiveElapsedMs
+            splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
+
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 audioEngine.start()
-                applySelection(showBanner = true)
+            } else {
+                audioEngine.statusText = "Permission Denied"
             }
-            promptNotificationAccessIfNeeded()
+
+            if (isActivityResumed && !splashDone) {
+                splashOverlay.startAnimation()
+                scheduleSplashDismissIfReady()
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Safety net for Android TV ROMs if the system dialog closes without expected ordering
+        if (hasFocus && permissionDialogActive && pausedForPermission && !splashDone) {
+            permissionDialogActive = false
+            pausedForPermission = false
+            splashPostPermMode = true
+            splashMinAfterPermMs = splashActiveElapsedMs
+            splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
+            if (hasRecordAudioPermission()) {
+                audioEngine.start()
+            }
+            if (isActivityResumed && !splashDone) {
+                splashOverlay.startAnimation()
+                scheduleSplashDismissIfReady()
+            }
         }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (!splashDone) {
+            return when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_SPACE -> {
+                    if (!permissionDialogActive && splashActiveElapsedMs >= 500L) {
+                        dismissSplash(quick = true)
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> true
+                else -> super.onKeyDown(keyCode, event)
+            }
+        }
+
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 lastInputWasTouch = false
@@ -472,6 +573,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent?): Boolean {
+        if (!splashDone) return true
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
             lastInputWasTouch = false
             longPressHandled = true
@@ -482,6 +584,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (!splashDone) {
+            return when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_SPACE -> true
+                else -> super.onKeyUp(keyCode, event)
+            }
+        }
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
             if (!longPressHandled) {
                 lastInputWasTouch = false
@@ -519,12 +629,30 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
         glView.onResume()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            == PackageManager.PERMISSION_GRANTED
-        ) {
+
+        if (hasRecordAudioPermission()) {
+            if (permissionDialogActive) {
+                permissionDialogActive = false
+                pausedForPermission = false
+                splashPostPermMode = true
+                splashMinAfterPermMs = splashActiveElapsedMs
+                splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
+            }
             audioEngine.start()
         }
+
+        if (!splashDone) {
+            if (!permissionDialogActive) {
+                splashResumeTickMs = SystemClock.elapsedRealtime()
+            }
+            splashOverlay.startAnimation()
+            scheduleSplashDismissIfReady()
+        } else {
+            maybeScheduleNotificationAccessPrompt()
+        }
+
         if (slideshowEnabled) {
             mainHandler.removeCallbacks(slideshowRunnable)
             mainHandler.postDelayed(slideshowRunnable, slideshowIntervalMs)
@@ -532,9 +660,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        mainHandler.removeCallbacksAndMessages(null)
+        if (!splashDone && !permissionDialogActive && splashResumeTickMs > 0L) {
+            splashActiveElapsedMs += (SystemClock.elapsedRealtime() - splashResumeTickMs).coerceAtLeast(0L)
+            splashResumeTickMs = 0L
+        }
+        if (permissionDialogActive) {
+            pausedForPermission = true
+        }
+        isActivityResumed = false
+
+        mainHandler.removeCallbacks(splashDismissRunnable)
+        splashDismissScheduled = false
+        mainHandler.removeCallbacks(slideshowRunnable)
+        mainHandler.removeCallbacks(notifPromptRunnable)
+
+        if (!splashDone) {
+            if (splashDismissing) {
+                splashOverlay.animate().cancel()
+                splashDismissing = false
+                splashResumeImmediate = true
+            }
+            splashOverlay.pauseAnimation()
+        }
+
         audioEngine.stop()
         glView.onPause()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        if (NowPlayingBus.listener === nowPlayingListener) {
+            NowPlayingBus.listener = null
+        }
+        if (::splashOverlay.isInitialized) {
+            splashOverlay.stopAnimation()
+        }
+        audioEngine.stop()
+        super.onDestroy()
     }
 }
