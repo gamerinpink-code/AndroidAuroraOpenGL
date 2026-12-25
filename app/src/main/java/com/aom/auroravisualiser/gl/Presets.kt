@@ -1489,7 +1489,7 @@ object Presets {
         uniform vec3 uPalette[4];
 
         // ------------------------------------------------------------------
-        // Fast deterministic hashes
+        // Deterministic hashes
         // ------------------------------------------------------------------
         float hash12(vec2 p) {
             vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -1504,14 +1504,13 @@ object Presets {
         }
 
         // ------------------------------------------------------------------
-        // City layout constants
+        // Spacious city layout constants (wider avenues, fewer/cleaner blocks)
         // ------------------------------------------------------------------
-        const float CELL_SIZE = 4.2;
-        const float ROAD_HALF = 0.62;   // total road width = 1.24 units
-        const float WALK_HALF = 0.78;   // sidewalk kerb edge
+        const float CELL_SIZE = 7.6;    // larger city blocks so roads & traffic breathe
+        const float ROAD_HALF = 1.45;   // wide 2.9-unit boulevards (4 distinct lanes)
+        const float WALK_HALF = 1.72;   // crisp sidewalk kerb edge
 
-        // Analytic ray-AABB intersection for sharp 3D skyscrapers
-        // Returns vec2(tNear, tFar); misses if tNear > tFar or tFar < 0.0
+        // Analytic ray-AABB intersection
         vec2 intersectBox(vec3 ro, vec3 rdInv, vec3 bMin, vec3 bMax, out vec3 nNear) {
             vec3 t0 = (bMin - ro) * rdInv;
             vec3 t1 = (bMax - ro) * rdInv;
@@ -1530,63 +1529,62 @@ object Presets {
         }
 
         // Procedural facade windows + neon architectural trim
-        vec3 shadeBuilding(vec3 pos, vec3 normal, vec2 cellId, float bHeight, float rnd1, float rnd2) {
-            // Base dark glass/concrete facade tinted by night palette
-            vec3 baseColor = mix(vec3(0.025, 0.032, 0.055), uPalette[0] * 0.18, 0.45);
+        vec3 shadeBuilding(vec3 pos, vec3 normal, vec2 cellId, float bHeight, float bHalfX, float bHalfZ, float rnd1, float rnd2) {
+            vec3 baseColor = mix(vec3(0.022, 0.028, 0.048), uPalette[0] * 0.16, 0.42);
+            vec2 center = (cellId + 0.5) * CELL_SIZE;
 
-            // Roof surface
             if (normal.y > 0.5) {
-                vec2 localXZ = pos.xz - (cellId + 0.5) * CELL_SIZE;
-                vec2 edgeDist = abs(localXZ);
-                // Crisp rooftop rim glow
-                float rim = smoothstep(0.0, 0.08, max(edgeDist.x, edgeDist.y) - 0.92);
+                vec2 localXZ = pos.xz - center;
+                vec2 edgeDist = abs(localXZ) / max(vec2(bHalfX, bHalfZ), vec2(0.1));
+                float rim = smoothstep(0.86, 0.98, max(edgeDist.x, edgeDist.y));
                 vec3 roofCol = baseColor * 1.15;
 
-                // Accent neon parapet on tall towers
+                // Subtle rooftop HVAC boxes
+                vec2 acUv = fract(localXZ * 1.25);
+                float acBox = step(0.18, acUv.x) * step(acUv.x, 0.45) * step(0.22, acUv.y) * step(acUv.y, 0.55);
+                roofCol += vec3(0.018, 0.022, 0.032) * acBox;
+
                 vec3 trimColor = mix(uPalette[1], uPalette[2], rnd2);
-                if (rnd1 > 0.35) {
-                    roofCol += trimColor * rim * (0.45 + uBeat * 0.35);
+                if (rnd1 > 0.25) {
+                    roofCol += trimColor * rim * (0.55 + uBeat * 0.45);
                 }
 
-                // Helipad H-ring on selected skyscrapers
-                if (bHeight > 4.2 && rnd1 > 0.62) {
+                // Helipad on taller hero towers
+                if (bHeight > 4.0 && rnd1 > 0.58) {
                     float d = length(localXZ);
-                    float ring = exp(-abs(d - 0.42) * 32.0);
-                    float hBar1 = exp(-abs(abs(localXZ.x) - 0.14) * 38.0) * step(abs(localXZ.y), 0.19);
-                    float hBar2 = exp(-abs(localXZ.y) * 38.0) * step(abs(localXZ.x), 0.14);
-                    roofCol += mix(vec3(1.0, 0.92, 0.65), uPalette[3], 0.35) * (ring + max(hBar1, hBar2)) * 0.85;
+                    float ring = exp(-abs(d - 0.55) * 28.0);
+                    float hBar1 = exp(-abs(abs(localXZ.x) - 0.18) * 34.0) * step(abs(localXZ.y), 0.24);
+                    float hBar2 = exp(-abs(localXZ.y) * 34.0) * step(abs(localXZ.x), 0.18);
+                    roofCol += mix(vec3(1.0, 0.92, 0.65), uPalette[3], 0.35) * (ring + max(hBar1, hBar2)) * 0.95;
                 }
 
-                // Blinking aviation beacon in rooftop corner
-                if (bHeight > 3.6 && rnd2 > 0.45) {
-                    float blink = smoothstep(0.35, 0.95, sin(uFlowTime * 3.2 + rnd1 * 18.0));
-                    vec2 corner = vec2(sign(rnd1 - 0.5) * 0.62, sign(rnd2 - 0.5) * 0.62);
+                // Aviation beacon
+                if (bHeight > 3.2 && rnd2 > 0.4) {
+                    float blink = smoothstep(0.35, 0.95, sin(uFlowTime * 3.0 + rnd1 * 18.0));
+                    vec2 corner = vec2(sign(rnd1 - 0.5) * bHalfX * 0.72, sign(rnd2 - 0.5) * bHalfZ * 0.72);
                     float bd = length(localXZ - corner);
-                    roofCol += vec3(1.0, 0.16, 0.22) * exp(-bd * 18.0) * blink * 2.2;
+                    roofCol += vec3(1.0, 0.14, 0.20) * exp(-bd * 16.0) * blink * 2.1;
                 }
                 return roofCol;
             }
 
-            // Vertical facades: world-space window grid
+            // Facade window grid
             float horiz = (abs(normal.x) > 0.5) ? pos.z : pos.x;
-            float u = horiz * 4.8;
-            float v = pos.y * 4.2;
-
+            float u = horiz * 3.8;
+            float v = pos.y * 3.6;
             vec2 wId = floor(vec2(u, v));
             vec2 wUv = fract(vec2(u, v));
 
-            // Window frame mask
             float wx = smoothstep(0.14, 0.24, wUv.x) * (1.0 - smoothstep(0.76, 0.86, wUv.x));
             float wy = smoothstep(0.18, 0.30, wUv.y) * (1.0 - smoothstep(0.74, 0.86, wUv.y));
             float winMask = wx * wy;
 
             float winRnd = hash12(wId + cellId * 17.3);
             float rowBand = hash12(vec2(wId.y, cellId.x * 7.1 + cellId.y * 13.7));
-            float lit = step(0.54 - 0.14 * rowBand, winRnd);
+            float lit = step(0.56 - 0.16 * rowBand, winRnd);
 
-            // Subtle flickering / audio equalizer floors on hero towers
             float normY = clamp(pos.y / max(bHeight, 0.1), 0.0, 1.0);
-            float eqBand = step(normY, 0.22 + uBass * 0.45 + uMid * 0.22) * step(0.72, rnd1);
+            float eqBand = step(normY, 0.18 + uBass * 0.42 + uMid * 0.22) * step(0.68, rnd1);
             vec3 warmWin = vec3(1.0, 0.86, 0.62);
             vec3 coolWin = mix(uPalette[1], uPalette[2], winRnd);
             vec3 winCol = mix(coolWin, warmWin, step(0.58, hash12(wId + 3.1)));
@@ -1595,68 +1593,107 @@ object Presets {
                 winCol = mix(winCol, uPalette[3], 0.55 + uBeat * 0.45);
             }
 
-            // Base street-level warm bounce / ambient occlusion
-            float ao = mix(0.45, 1.0, smoothstep(0.0, 0.85, pos.y));
-            float streetSpill = exp(-pos.y * 1.45) * (0.28 + uBass * 0.18);
+            float ao = mix(0.45, 1.0, smoothstep(0.0, 0.9, pos.y));
+            float streetSpill = exp(-pos.y * 1.2) * (0.30 + uBass * 0.18);
 
-            // Horizontal neon accent band near roofline
-            float topBand = exp(-abs(pos.y - (bHeight - 0.18)) * 18.0);
-            float midBand = exp(-abs(pos.y - bHeight * 0.55) * 24.0) * step(0.5, rnd2);
-            vec3 neonTrim = mix(uPalette[2], uPalette[3], rnd1) * (topBand * 1.15 + midBand * 0.55) * (0.7 + uBeat * 0.65);
+            float topBand = exp(-abs(pos.y - (bHeight - 0.18)) * 16.0);
+            float midBand = exp(-abs(pos.y - bHeight * 0.52) * 22.0) * step(0.45, rnd2);
+            vec3 neonTrim = mix(uPalette[2], uPalette[3], rnd1) * (topBand * 1.2 + midBand * 0.55) * (0.72 + uBeat * 0.65);
 
-            // Slight directional shading for crisp 3D depth separation
             float sideShade = (abs(normal.x) > 0.5) ? 0.92 : 0.72;
 
             vec3 col = baseColor * ao * sideShade;
-            col += winCol * winMask * lit * (0.55 + 0.35 * hash12(wId * 2.3 + cellId)) * ao;
-            col += mix(uPalette[1], vec3(0.9, 0.85, 1.0), 0.35) * streetSpill * 0.45;
+            col += winCol * winMask * lit * (0.58 + 0.35 * hash12(wId * 2.3 + cellId)) * ao;
+            col += mix(uPalette[1], vec3(0.9, 0.85, 1.0), 0.35) * streetSpill * 0.48;
             col += neonTrim;
             return col;
         }
 
-        // Hyperlapse lane traffic (mix of idling/stopped cars and speeding light streaks)
+        // Detailed vehicles: dark car body, roof/cabin, dual headlights, dual taillights,
+        // ground light cones, and audio-reactive shifting/speed-up on the beat.
         vec3 evalLaneTraffic(float along, float across, float laneId, float dir, float speedBoost) {
             float laneRnd = hash12(vec2(laneId, 9.7));
-            // 35% of lanes have heavier stopped/slow jam traffic; others speed along in hyperlapse
-            bool isSlowLane = laneRnd < 0.32;
-            float baseSpeed = isSlowLane
-                ? (0.18 + laneRnd * 0.45)
-                : (2.6 + laneRnd * 4.8) * speedBoost;
+            bool isSlowLane = laneRnd < 0.28;
 
-            float carCoord = along * 0.42 - uFlowTime * dir * baseSpeed + laneId * 5.3;
+            // Smooth audio-reactive speed surge: cars visibly accelerate on bass/mid hits
+            float baseSpeed = isSlowLane
+                ? (0.28 + laneRnd * 0.42 + uBass * 0.55)
+                : (1.55 + laneRnd * 2.15) * speedBoost;
+
+            // Spacing scale along the road
+            float spacing = 2.65;
+            float carCoord = (along - uFlowTime * dir * baseSpeed) / spacing + laneId * 3.7;
             float cell = floor(carCoord);
-            float local = fract(carCoord) - 0.5;
+            float localAlong = (fract(carCoord) - 0.5) * spacing; // world units relative to car center
             float carRnd = hash12(vec2(laneId * 11.3, cell));
 
-            if (carRnd < 0.34) return vec3(0.0);
+            if (carRnd < 0.38) return vec3(0.0);
 
-            // Stopped car at random cells for authentic helicopter hyperlapse contrast
-            bool isStopped = (carRnd > 0.76) && isSlowLane;
-            float streakLen = isStopped
-                ? 0.085
-                : (0.20 + carRnd * 0.24 + uBass * 0.08 + uBeat * 0.06);
+            // Cars can subtly change lane position (shift) in sync with uBeat / uMid
+            float shiftPhase = sin(uFlowTime * 1.15 + carRnd * 18.0 + uMid * 2.4);
+            float beatShift = step(0.62, fract(carRnd * 7.3)) * shiftPhase * (0.04 + uBeat * 0.14);
+            float y = across + beatShift;
 
-            float blurAlong = 1.0 - smoothstep(0.0, streakLen, abs(local));
-            float coreAcross = exp(-abs(across) * 28.0);
-            float haloAcross = exp(-abs(across) * 9.5);
+            // Vehicle half-dimensions in world units
+            float halfLen = 0.38 + fract(carRnd * 3.1) * 0.14;
+            float halfWid = 0.155;
 
-            // Headlights vs taillights based on travel direction
-            vec3 headCol = mix(vec3(1.0, 0.96, 0.86), uPalette[1], 0.38);
-            vec3 tailCol = mix(vec3(1.0, 0.14, 0.22), uPalette[2], 0.42);
-            vec3 trafficCol = (dir > 0.0) ? headCol : tailCol;
+            // Orientation: nose points in travel direction `dir`
+            float x = localAlong * dir;
 
-            if (isStopped) {
-                float brakePulse = 0.75 + 0.25 * sin(uFlowTime * 5.0 + carRnd * 20.0);
-                trafficCol *= brakePulse;
-            } else if (uBeat > 0.15 && fract(carRnd * 4.7) > 0.6) {
-                trafficCol = mix(trafficCol, uPalette[3], uBeat * 0.55);
+            // Crisp rounded-box SDF for car chassis
+            vec2 q = abs(vec2(x, y)) - vec2(halfLen, halfWid);
+            float bodyDist = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - 0.04;
+            float bodyMask = 1.0 - smoothstep(-0.015, 0.02, bodyDist);
+
+            // Windshield / cabin silhouette (slightly inset, shifted toward rear)
+            vec2 qc = abs(vec2(x + 0.04, y)) - vec2(halfLen * 0.52, halfWid * 0.72);
+            float cabinDist = length(max(qc, vec2(0.0))) + min(max(qc.x, qc.y), 0.0) - 0.025;
+            float cabinMask = 1.0 - smoothstep(-0.015, 0.02, cabinDist);
+
+            // Car paint color (sleek dark metallic shades with subtle palette tint)
+            vec3 paintCol = mix(vec3(0.045, 0.052, 0.075), uPalette[int(mod(carRnd * 4.0, 4.0))] * 0.32, 0.45);
+            vec3 roofSpec = mix(vec3(0.16, 0.19, 0.28), uPalette[1] * 0.5, 0.35);
+
+            vec3 outCol = vec3(0.0);
+            if (bodyMask > 0.01) {
+                // Darken ground under/around body slightly and draw crisp shell + cabin highlight
+                outCol += paintCol * bodyMask;
+                outCol += roofSpec * cabinMask * 0.65;
             }
 
-            float intensity = (coreAcross * 1.45 + haloAcross * 0.45) * blurAlong;
-            return trafficCol * intensity * (0.95 + uBass * 0.45 + uBeat * 0.55);
+            // Dual headlights (front edges) + twin forward light beams on wet asphalt
+            float headX = halfLen + 0.01;
+            float lightY = halfWid * 0.66;
+            float hlL = exp(-length(vec2(x - headX, y - lightY)) * 18.0);
+            float hlR = exp(-length(vec2(x - headX, y + lightY)) * 18.0);
+            float beamForward = smoothstep(-0.05, 0.05, x - halfLen) * exp(-(x - halfLen) * (1.75 - uBass * 0.45));
+            float beamSpread = exp(-abs(y) * (8.5 / (1.0 + max(x - halfLen, 0.0) * 1.4)));
+            vec3 headCol = mix(vec3(1.0, 0.96, 0.86), uPalette[1], 0.28);
+            outCol += headCol * ((hlL + hlR) * 1.9 + beamForward * beamSpread * 0.65);
+
+            // Dual taillights (rear edges) + subtle hyperlapse trail when moving fast
+            float tailX = -halfLen - 0.01;
+            float tlL = exp(-length(vec2(x - tailX, y - lightY)) * 18.0);
+            float tlR = exp(-length(vec2(x - tailX, y + lightY)) * 18.0);
+            bool isStopped = (carRnd > 0.78) && isSlowLane;
+            float trailFactor = isStopped ? 0.08 : (0.55 + uBass * 0.65 + uBeat * 0.55);
+            float trailLen = isStopped ? 0.12 : (0.75 + uBass * 0.45 + uBeat * 0.35);
+            float trailMask = smoothstep(0.05, -0.08, x + halfLen) * exp(-abs(x + halfLen) / trailLen);
+            float trailY = exp(-abs(abs(y) - lightY) * 26.0);
+            vec3 tailCol = mix(vec3(1.0, 0.12, 0.20), uPalette[2], 0.32);
+
+            if (isStopped) {
+                tailCol *= (1.1 + 0.35 * sin(uFlowTime * 5.0 + carRnd * 20.0));
+            } else if (uBeat > 0.18 && fract(carRnd * 4.7) > 0.55) {
+                tailCol = mix(tailCol, uPalette[3], uBeat * 0.55);
+            }
+
+            outCol += tailCol * ((tlL + tlR) * 1.85 + trailMask * trailY * trailFactor * 1.45);
+            return outCol;
         }
 
-        // Ground plane: wet asphalt roads, crosswalks, sidewalks, and hyperlapse traffic
+        // Ground plane: wide wet-asphalt boulevards, crisp lane markings, crosswalks, detailed traffic
         vec3 shadeGround(vec3 pos) {
             vec2 cell = floor(pos.xz / CELL_SIZE);
             vec2 local = pos.xz - (cell + 0.5) * CELL_SIZE;
@@ -1669,133 +1706,121 @@ object Presets {
             bool onRoadZ = (halfCell - ax) < ROAD_HALF;
             bool onRoad = onRoadX || onRoadZ;
 
-            float speedBoost = 0.88 + uBass * 0.55 + uMid * 0.32;
+            float speedBoost = 0.85 + uBass * 0.55 + uMid * 0.35;
 
             if (onRoad) {
-                // Dark wet asphalt base
-                vec3 asphalt = vec3(0.022, 0.025, 0.038);
-                // Subtle wet tarmac shimmer
+                vec3 roadCol = vec3(0.020, 0.023, 0.036);
                 float grain = hash12(floor(pos.xz * 14.0));
-                asphalt += vec3(0.012, 0.015, 0.024) * grain;
+                roadCol += vec3(0.010, 0.012, 0.020) * grain;
 
-                vec3 roadCol = asphalt;
-
-                // Road running along X axis (near cell z edges)
+                // Boulevard running along X axis
                 if (onRoadX && !onRoadZ) {
-                    float dEdge = halfCell - az; // 0 at road center, ROAD_HALF at kerb
+                    float dEdge = halfCell - az; // 0 at yellow centerline, ROAD_HALF at kerb
                     float side = sign(local.y);
-                    float dash = step(0.45, fract(pos.x * 1.6));
+                    float dash = step(0.45, fract(pos.x * 1.15));
                     float centerLine = exp(-dEdge * 42.0);
-                    float laneLine = exp(-abs(dEdge - ROAD_HALF * 0.5) * 48.0) * dash;
+                    float laneLine = exp(-abs(dEdge - ROAD_HALF * 0.5) * 44.0) * dash;
 
-                    roadCol += mix(vec3(0.95, 0.78, 0.32), uPalette[3], 0.35) * centerLine * 0.28;
-                    roadCol += vec3(0.65, 0.72, 0.85) * laneLine * 0.16;
+                    roadCol += mix(vec3(0.95, 0.78, 0.30), uPalette[3], 0.30) * centerLine * 0.32;
+                    roadCol += vec3(0.70, 0.76, 0.88) * laneLine * 0.22;
 
                     // Zebra crosswalk near intersections
-                    float crossZone = smoothstep(WALK_HALF + 0.35, WALK_HALF + 0.05, halfCell - ax);
-                    float zebra = step(0.5, fract(dEdge * 4.5));
-                    roadCol += vec3(0.75, 0.80, 0.90) * crossZone * zebra * 0.22;
+                    float crossZone = smoothstep(WALK_HALF + 0.45, WALK_HALF + 0.08, halfCell - ax);
+                    float zebra = step(0.5, fract(dEdge * 3.8));
+                    roadCol += vec3(0.78, 0.82, 0.92) * crossZone * zebra * 0.24;
 
-                    // Two lanes each way
+                    // 2 distinct lanes per side (4 lanes total)
                     float laneId = cell.y * 4.0 + (side > 0.0 ? 1.0 : 0.0);
-                    roadCol += evalLaneTraffic(pos.x, dEdge - ROAD_HALF * 0.28, laneId, 1.0, speedBoost);
-                    roadCol += evalLaneTraffic(pos.x, dEdge - ROAD_HALF * 0.72, laneId + 2.0, -1.0, speedBoost);
+                    roadCol += evalLaneTraffic(pos.x, dEdge - ROAD_HALF * 0.26, laneId, 1.0, speedBoost);
+                    roadCol += evalLaneTraffic(pos.x, dEdge - ROAD_HALF * 0.74, laneId + 2.0, -1.0, speedBoost);
                 }
-                // Road running along Z axis (near cell x edges)
+                // Boulevard running along Z axis
                 else if (onRoadZ && !onRoadX) {
                     float dEdge = halfCell - ax;
                     float side = sign(local.x);
-                    float dash = step(0.45, fract(pos.z * 1.6));
+                    float dash = step(0.45, fract(pos.z * 1.15));
                     float centerLine = exp(-dEdge * 42.0);
-                    float laneLine = exp(-abs(dEdge - ROAD_HALF * 0.5) * 48.0) * dash;
+                    float laneLine = exp(-abs(dEdge - ROAD_HALF * 0.5) * 44.0) * dash;
 
-                    roadCol += mix(vec3(0.95, 0.78, 0.32), uPalette[3], 0.35) * centerLine * 0.28;
-                    roadCol += vec3(0.65, 0.72, 0.85) * laneLine * 0.16;
+                    roadCol += mix(vec3(0.95, 0.78, 0.30), uPalette[3], 0.30) * centerLine * 0.32;
+                    roadCol += vec3(0.70, 0.76, 0.88) * laneLine * 0.22;
 
-                    float crossZone = smoothstep(WALK_HALF + 0.35, WALK_HALF + 0.05, halfCell - az);
-                    float zebra = step(0.5, fract(dEdge * 4.5));
-                    roadCol += vec3(0.75, 0.80, 0.90) * crossZone * zebra * 0.22;
+                    float crossZone = smoothstep(WALK_HALF + 0.45, WALK_HALF + 0.08, halfCell - az);
+                    float zebra = step(0.5, fract(dEdge * 3.8));
+                    roadCol += vec3(0.78, 0.82, 0.92) * crossZone * zebra * 0.24;
 
                     float laneId = cell.x * 4.0 + 101.0 + (side > 0.0 ? 1.0 : 0.0);
-                    roadCol += evalLaneTraffic(pos.z, dEdge - ROAD_HALF * 0.28, laneId, 1.0, speedBoost);
-                    roadCol += evalLaneTraffic(pos.z, dEdge - ROAD_HALF * 0.72, laneId + 2.0, -1.0, speedBoost);
+                    roadCol += evalLaneTraffic(pos.z, dEdge - ROAD_HALF * 0.26, laneId, 1.0, speedBoost);
+                    roadCol += evalLaneTraffic(pos.z, dEdge - ROAD_HALF * 0.74, laneId + 2.0, -1.0, speedBoost);
                 }
-                // Intersection box: glowing cross-traffic + corner signal pools
+                // Wide intersection box
                 else {
                     float dx = halfCell - ax;
                     float dz = halfCell - az;
-                    float cornerLamp = exp(-length(vec2(dx - ROAD_HALF, dz - ROAD_HALF)) * 3.8);
-                    roadCol += mix(uPalette[1], vec3(1.0, 0.9, 0.7), 0.5) * cornerLamp * 0.28;
-                    roadCol += evalLaneTraffic(pos.x, dz - ROAD_HALF * 0.35, cell.y * 4.0, 1.0, speedBoost) * 0.85;
-                    roadCol += evalLaneTraffic(pos.z, dx - ROAD_HALF * 0.35, cell.x * 4.0 + 101.0, -1.0, speedBoost) * 0.85;
+                    float cornerLamp = exp(-length(vec2(dx - ROAD_HALF, dz - ROAD_HALF)) * 2.8);
+                    roadCol += mix(uPalette[1], vec3(1.0, 0.90, 0.70), 0.5) * cornerLamp * 0.26;
+                    roadCol += evalLaneTraffic(pos.x, dz - ROAD_HALF * 0.28, cell.y * 4.0, 1.0, speedBoost) * 0.85;
+                    roadCol += evalLaneTraffic(pos.z, dx - ROAD_HALF * 0.28, cell.x * 4.0 + 101.0, -1.0, speedBoost) * 0.85;
                 }
 
-                // Subtle wet neon reflection glow on road surface
-                float puddle = smoothstep(0.35, 0.8, hash12(floor(pos.xz * 2.5)));
-                roadCol += mix(uPalette[1], uPalette[2], 0.5) * puddle * (0.04 + uBeat * 0.04);
+                // Subtle wet neon shimmer
+                float puddle = smoothstep(0.4, 0.85, hash12(floor(pos.xz * 2.0)));
+                roadCol += mix(uPalette[1], uPalette[2], 0.5) * puddle * (0.035 + uBeat * 0.035);
                 return roadCol;
             }
 
-            // Sidewalk / plaza apron around buildings
+            // Wide plaza/sidewalk around buildings
             bool onWalk = (halfCell - ax) < WALK_HALF || (halfCell - az) < WALK_HALF;
             if (onWalk) {
-                vec3 walkCol = vec3(0.055, 0.062, 0.088);
-                // Streetlight pools at block corners
+                vec3 walkCol = vec3(0.052, 0.058, 0.082);
                 float cDist = length(vec2(halfCell - ax - WALK_HALF * 0.85, halfCell - az - WALK_HALF * 0.85));
-                walkCol += mix(vec3(1.0, 0.86, 0.62), uPalette[1], 0.35) * exp(-cDist * 3.5) * 0.38;
+                walkCol += mix(vec3(1.0, 0.86, 0.62), uPalette[1], 0.35) * exp(-cDist * 2.8) * 0.40;
                 return walkCol;
             }
 
-            return vec3(0.035, 0.040, 0.058);
+            // Open city plaza ground between sparser buildings
+            return vec3(0.032, 0.038, 0.054);
         }
 
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / uResolution.y;
 
-            // Static helicopter camera high above the city with gentle hover sway
-            float hoverX = sin(uFlowTime * 0.28) * 0.35;
-            float hoverY = sin(uFlowTime * 0.41) * 0.18 + uBeat * 0.08;
-            float hoverZ = cos(uFlowTime * 0.22) * 0.28;
-            vec3 ro = vec3(2.1 + hoverX, 11.2 + hoverY, 16.5 + hoverZ);
-
-            // Look down across the skyline and road grid at ~34 deg aerial pitch
-            vec3 target = vec3(2.1, 0.8, -4.0);
+            // Truly locked, rock-steady helicopter camera — zero shake, zero beat-zoom
+            vec3 ro = vec3(3.8, 12.6, 17.8);
+            vec3 target = vec3(3.8, 0.5, -2.5);
             vec3 forward = normalize(target - ro);
             vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
             vec3 up = cross(right, forward);
 
-            // Subtle FOV zoom punch on strong beats
-            float fov = 1.48 - uBeat * 0.03;
+            float fov = 1.46;
             vec3 rd = normalize(forward * fov + right * uv.x + up * uv.y);
             vec3 rdInv = 1.0 / max(abs(rd), vec3(1e-5)) * sign(rd);
 
-            // Night sky gradient with high-altitude stars
+            // Night sky gradient with twinkling stars
             float skyT = clamp(rd.y * 2.2 + 0.35, 0.0, 1.0);
-            vec3 skyCol = mix(uPalette[0] * 0.38, vec3(0.012, 0.016, 0.038), skyT);
-            skyCol += mix(uPalette[1], uPalette[2], 0.5) * exp(-abs(rd.y + 0.02) * 9.0) * 0.22;
+            vec3 skyCol = mix(uPalette[0] * 0.35, vec3(0.012, 0.016, 0.038), skyT);
+            skyCol += mix(uPalette[1], uPalette[2], 0.5) * exp(-abs(rd.y + 0.02) * 9.0) * 0.20;
 
-            // Tiny twinkling stars above horizon
             if (rd.y > 0.03) {
                 vec2 starUv = floor(uv * 180.0);
                 float sr = hash12(starUv);
                 if (sr > 0.9965) {
-                    float twinkle = 0.5 + 0.5 * sin(uFlowTime * 2.5 + sr * 90.0);
+                    float twinkle = 0.5 + 0.5 * sin(uFlowTime * 2.4 + sr * 90.0);
                     skyCol += vec3(0.95, 0.96, 1.0) * twinkle * 0.85;
                 }
             }
 
-            // Ground plane hit distance
             float tGround = (rd.y < -1e-4) ? (-ro.y / rd.y) : 1e5;
             if (tGround < 0.0) tGround = 1e5;
 
-            float bestT = min(tGround, 95.0);
+            float bestT = min(tGround, 110.0);
             vec3 hitColor = skyCol;
-            bool hitAny = (tGround < 95.0);
+            bool hitAny = (tGround < 110.0);
             if (hitAny) {
                 hitColor = shadeGround(ro + rd * tGround);
             }
 
-            // Fast 2D DDA grid traversal for crisp 3D skyscrapers with exact depth occlusion
+            // Fast 2D DDA grid traversal with sparser building density (40% open plazas/boulevards)
             vec2 mapCell = floor(ro.xz / CELL_SIZE);
             vec2 stepDir = sign(rd.xz);
             vec2 tDelta = CELL_SIZE / max(abs(rd.xz), vec2(1e-4));
@@ -1804,45 +1829,50 @@ object Presets {
             if (abs(rd.x) < 1e-5) tMax.x = 1e9;
             if (abs(rd.z) < 1e-5) tMax.y = 1e9;
 
-            for (int i = 0; i < 28; i++) {
+            for (int i = 0; i < 24; i++) {
                 float cellEnterT = min(tMax.x, tMax.y);
                 if (cellEnterT > bestT + CELL_SIZE * 1.5) break;
 
                 vec2 rnd = hash22(mapCell);
-                // Keep a couple of avenues/plazas open right below the helicopter for clear street view
-                float bHeight = 0.9 + pow(rnd.x, 1.35) * 6.8;
-                float bHalfX = 0.88 + rnd.y * 0.28;
-                float bHalfZ = 0.88 + fract(rnd.x * 3.7) * 0.28;
 
-                vec2 center = (mapCell + 0.5) * CELL_SIZE;
-                vec3 bMin = vec3(center.x - bHalfX, 0.0, center.y - bHalfZ);
-                vec3 bMax = vec3(center.x + bHalfX, bHeight, center.y + bHalfZ);
+                // Leave ~38% of blocks open as plazas/intersections so the road network clearly shines
+                bool hasBuilding = rnd.x > 0.36;
+                if (hasBuilding) {
+                    float bHeight = 1.4 + pow((rnd.x - 0.36) / 0.64, 1.25) * 6.2;
+                    float bHalfX = 1.05 + rnd.y * 0.45;
+                    float bHalfZ = 1.05 + fract(rnd.x * 3.7) * 0.45;
 
-                vec3 nHit;
-                vec2 hit = intersectBox(ro, rdInv, bMin, bMax, nHit);
-                if (hit.x > 0.0 && hit.x < hit.y && hit.x < bestT) {
-                    bestT = hit.x;
-                    hitAny = true;
-                    vec3 hitPos = ro + rd * hit.x;
-                    hitColor = shadeBuilding(hitPos, nHit, mapCell, bHeight, rnd.x, rnd.y);
-                }
+                    vec2 center = (mapCell + 0.5) * CELL_SIZE;
+                    vec3 bMin = vec3(center.x - bHalfX, 0.0, center.y - bHalfZ);
+                    vec3 bMax = vec3(center.x + bHalfX, bHeight, center.y + bHalfZ);
 
-                // Optional upper setback spire on tall skyscrapers
-                if (bHeight > 4.0 && rnd.y > 0.35) {
-                    float spireH = bHeight + 1.1 + rnd.x * 1.6;
-                    vec3 sMin = vec3(center.x - bHalfX * 0.58, bHeight, center.y - bHalfZ * 0.58);
-                    vec3 sMax = vec3(center.x + bHalfX * 0.58, spireH, center.y + bHalfZ * 0.58);
-                    vec3 snHit;
-                    vec2 sHit = intersectBox(ro, rdInv, sMin, sMax, snHit);
-                    if (sHit.x > 0.0 && sHit.x < sHit.y && sHit.x < bestT) {
-                        bestT = sHit.x;
+                    vec3 nHit;
+                    vec2 hit = intersectBox(ro, rdInv, bMin, bMax, nHit);
+                    if (hit.x > 0.0 && hit.x < hit.y && hit.x < bestT) {
+                        bestT = hit.x;
                         hitAny = true;
-                        vec3 hitPos = ro + rd * sHit.x;
-                        hitColor = shadeBuilding(hitPos, snHit, mapCell + 0.5, spireH, rnd.y, rnd.x);
+                        vec3 hitPos = ro + rd * hit.x;
+                        hitColor = shadeBuilding(hitPos, nHit, mapCell, bHeight, bHalfX, bHalfZ, rnd.x, rnd.y);
+                    }
+
+                    // Optional upper setback spire on tall skyscrapers
+                    if (bHeight > 4.2 && rnd.y > 0.40) {
+                        float spireH = bHeight + 1.0 + rnd.x * 1.4;
+                        float sHalfX = bHalfX * 0.58;
+                        float sHalfZ = bHalfZ * 0.58;
+                        vec3 sMin = vec3(center.x - sHalfX, bHeight, center.y - sHalfZ);
+                        vec3 sMax = vec3(center.x + sHalfX, spireH, center.y + sHalfZ);
+                        vec3 snHit;
+                        vec2 sHit = intersectBox(ro, rdInv, sMin, sMax, snHit);
+                        if (sHit.x > 0.0 && sHit.x < sHit.y && sHit.x < bestT) {
+                            bestT = sHit.x;
+                            hitAny = true;
+                            vec3 hitPos = ro + rd * sHit.x;
+                            hitColor = shadeBuilding(hitPos, snHit, mapCell + 0.5, spireH, sHalfX, sHalfZ, rnd.y, rnd.x);
+                        }
                     }
                 }
 
-                // Advance DDA to next city block
                 if (tMax.x < tMax.y) {
                     tMax.x += tDelta.x;
                     mapCell.x += stepDir.x;
@@ -1852,15 +1882,14 @@ object Presets {
                 }
             }
 
-            // Atmospheric volumetric city haze & distance fog
-            float fog = 1.0 - exp(-bestT * 0.022);
-            vec3 fogColor = mix(uPalette[0] * 0.42, uPalette[1] * 0.28, 0.35);
+            // Atmospheric city haze & soft tone mapping
+            float fog = 1.0 - exp(-bestT * 0.017);
+            vec3 fogColor = mix(uPalette[0] * 0.40, uPalette[1] * 0.25, 0.35);
             vec3 col = hitAny ? mix(hitColor, fogColor, fog) : skyCol;
 
-            // Subtle vignette & ACES-style soft tone mapping
-            float vig = 1.0 - smoothstep(0.55, 1.38, length(uv));
-            col *= mix(0.68, 1.0, vig);
-            col = col / (1.0 + col * 0.26);
+            float vig = 1.0 - smoothstep(0.58, 1.42, length(uv));
+            col *= mix(0.72, 1.0, vig);
+            col = col / (1.0 + col * 0.25);
 
             fragColor = vec4(col, 1.0);
         }
