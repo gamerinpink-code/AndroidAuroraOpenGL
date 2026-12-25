@@ -687,8 +687,13 @@ object Presets {
         }
 
         vec4 sampleShipDecal(float ship, float part, vec3 p, vec3 nLoc) {
-            float bandTopV = (ship * 682.0) / 2048.0;
+            float col = mod(ship, 2.0);
+            float row = floor(ship * 0.5);
+            float bandLeftU = (col * 1024.0) / 2048.0;
+            float bandTopV = (row * 682.0) / 2048.0;
+            float saucerUW = 512.0 / 2048.0;
             float saucerVH = 512.0 / 2048.0;
+            float stripUW = 1024.0 / 2048.0;
             float stripTopV = bandTopV + saucerVH;
             float stripVH = 128.0 / 2048.0;
 
@@ -699,8 +704,10 @@ object Presets {
                 zCenter = 0.70; halfW = 0.69; halfZ = 0.94;
             } else if (ship < 1.5) {
                 zCenter = 0.58; halfW = 0.72; halfZ = 0.72;
-            } else {
+            } else if (ship < 2.5) {
                 zCenter = 0.58; halfW = 0.98; halfZ = 0.68;
+            } else {
+                zCenter = 0.86; halfW = 0.82; halfZ = 0.82;
             }
 
             if (part < 0.5) {
@@ -708,14 +715,14 @@ object Presets {
                     float u01 = 0.5 - (p.x / halfW) * 0.48;
                     float v01 = 0.5 - ((p.z - zCenter) / halfZ) * 0.48;
                     if (u01 > 0.02 && u01 < 0.98 && v01 > 0.02 && v01 < 0.98) {
-                        vec2 uv = vec2(u01 * 0.5, bandTopV + v01 * saucerVH);
+                        vec2 uv = vec2(bandLeftU + u01 * saucerUW, bandTopV + v01 * saucerVH);
                         return texture(uDecalAtlas, uv) * smoothstep(0.48, 0.76, nLoc.y);
                     }
                 } else if (nLoc.y < -0.48) {
                     float u01 = 0.5 + (p.x / halfW) * 0.48;
                     float v01 = 0.5 - ((p.z - zCenter) / halfZ) * 0.48;
                     if (u01 > 0.02 && u01 < 0.98 && v01 > 0.02 && v01 < 0.98) {
-                        vec2 uv = vec2(0.5 + u01 * 0.5, bandTopV + v01 * saucerVH);
+                        vec2 uv = vec2(bandLeftU + saucerUW + u01 * saucerUW, bandTopV + v01 * saucerVH);
                         return texture(uDecalAtlas, uv) * smoothstep(-0.48, -0.76, nLoc.y);
                     }
                 }
@@ -723,19 +730,19 @@ object Presets {
                 if (abs(nLoc.x) > 0.55 && abs(p.x) > 0.62 && p.z > -1.24 && p.z < -0.02) {
                     float uStrip = (nLoc.x > 0.0) ? ((-0.02 - p.z) / 1.22) : ((p.z + 1.24) / 1.22);
                     float vStrip = clamp((0.49 - p.y) / 0.18, 0.04, 0.96);
-                    vec2 uv = vec2(clamp(uStrip, 0.01, 0.99), stripTopV + vStrip * stripVH);
+                    vec2 uv = vec2(bandLeftU + clamp(uStrip, 0.01, 0.99) * stripUW, stripTopV + vStrip * stripVH);
                     return texture(uDecalAtlas, uv) * smoothstep(0.55, 0.80, abs(nLoc.x));
                 }
-            } else if (abs(part - 4.0) < 0.2 && abs(nLoc.x) > 0.58) {
-                float zMin = (ship < 0.5) ? -0.92 : -0.88;
-                float zMax = (ship < 0.5) ? 0.34 : 0.28;
-                float yMin = (ship < 0.5) ? -0.14 : -0.14;
-                float yMax = (ship < 0.5) ? 0.07 : 0.06;
+            } else if (abs(part - 4.0) < 0.2 && abs(nLoc.x) > 0.52) {
+                float zMin = (ship < 0.5) ? -0.92 : ((ship < 2.5) ? -0.88 : -0.68);
+                float zMax = (ship < 0.5) ? 0.34 : ((ship < 2.5) ? 0.28 : 0.22);
+                float yMin = (ship < 2.5) ? -0.14 : -0.055;
+                float yMax = (ship < 0.5) ? 0.07 : ((ship < 2.5) ? 0.06 : 0.058);
                 if (p.z > zMin && p.z < zMax && p.y > yMin && p.y < yMax) {
                     float uStrip = (nLoc.x > 0.0) ? ((zMax - p.z) / (zMax - zMin)) : ((p.z - zMin) / (zMax - zMin));
                     float vStrip = clamp((yMax - p.y) / (yMax - yMin), 0.04, 0.96);
-                    vec2 uv = vec2(clamp(uStrip, 0.01, 0.99), stripTopV + vStrip * stripVH);
-                    return texture(uDecalAtlas, uv) * smoothstep(0.58, 0.82, abs(nLoc.x)) * 0.92;
+                    vec2 uv = vec2(bandLeftU + clamp(uStrip, 0.01, 0.99) * stripUW, stripTopV + vStrip * stripVH);
+                    return texture(uDecalAtlas, uv) * smoothstep(0.52, 0.80, abs(nLoc.x)) * 0.92;
                 }
             }
             return vec4(0.0);
@@ -754,12 +761,12 @@ object Presets {
             vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * uSinPhase15);
 
             float hullAztec = 1.0;
-            if (part < 1.5) {
-                float sCenterZ = (ship < 0.5) ? 0.44 : 0.58;
-                float sScaleZ = (ship < 0.5) ? 0.72 : ((ship < 1.5) ? 1.0 : 1.44);
+            if (part < 1.5 || (ship > 2.5 && part > 9.5)) {
+                float sCenterZ = (ship < 0.5) ? 0.44 : ((ship < 2.5) ? 0.58 : 0.86);
+                float sScaleZ = (ship < 0.5) ? 0.72 : ((ship < 1.5) ? 1.0 : ((ship < 2.5) ? 1.44 : 1.0));
                 vec2 sRel = vec2(p.x, (p.z - sCenterZ) * sScaleZ);
-                float freqAng = (ship < 1.5 && ship > 0.5) ? 8.0 : 12.0;
-                float freqRad = (ship < 1.5 && ship > 0.5) ? 10.0 : 15.0;
+                float freqAng = (ship > 0.5 && ship < 1.5) ? 8.0 : ((ship > 2.5) ? 14.0 : 12.0);
+                float freqRad = (ship > 0.5 && ship < 1.5) ? 10.0 : ((ship > 2.5) ? 18.0 : 15.0);
                 vec2 sPolar = vec2(atan(sRel.x, sRel.y) * freqAng, length(sRel) * freqRad);
                 float panel = hash21(floor(sPolar));
                 float ringLine = smoothstep(0.91, 0.98, abs(fract(sPolar.y) - 0.5) * 2.0);
@@ -780,8 +787,9 @@ object Presets {
 
             vec3 rawHull = (ship < 0.5) ? vec3(0.58, 0.64, 0.74)
                          : (ship < 1.5) ? vec3(0.71, 0.74, 0.78)
-                         : vec3(0.66, 0.70, 0.77);
-            float palTintAmt = (ship > 0.5 && ship < 1.5) ? 0.08 : 0.13;
+                         : (ship < 2.5) ? vec3(0.66, 0.70, 0.77)
+                         : vec3(0.68, 0.56, 0.46);
+            float palTintAmt = ((ship > 0.5 && ship < 1.5) || ship > 2.5) ? 0.08 : 0.13;
             vec3 baseHull = mix(rawHull, uPalette[2], palTintAmt) * hullAztec;
             if (abs(part - 2.0) < 0.2) {
                 baseHull *= 0.74;
@@ -820,8 +828,10 @@ object Presets {
                 nacCenter = vec3(0.68 + 0.43 * (uNacelleCS.x - 1.0), -0.02 + 0.43 * uNacelleCS.y, -0.88);
             } else if (ship < 1.5) {
                 nacCenter = vec3(0.62, 0.40, -0.64);
-            } else {
+            } else if (ship < 2.5) {
                 nacCenter = vec3(0.86, 0.18, -0.68);
+            } else {
+                nacCenter = vec3(0.78, 0.165, -0.87);
             }
             float dNacLight = length(pivSym - nacCenter);
             float plasmaBounce = (dNacLight < 2.2)
@@ -830,7 +840,8 @@ object Presets {
 
             vec3 defCenter = (ship < 0.5) ? vec3(0.0, -0.05, 0.49)
                            : (ship < 1.5) ? vec3(0.0, -0.14, 0.35)
-                           : vec3(0.0, -0.068, 0.44);
+                           : (ship < 2.5) ? vec3(0.0, -0.068, 0.44)
+                           : vec3(0.0, -0.015, 0.582);
             vec3 defBounceTint = (ship > 0.5 && ship < 1.5)
                 ? vec3(1.0, 0.66, 0.28)
                 : mix(uPalette[1], vec3(0.32, 0.82, 1.0), 0.62);
@@ -872,7 +883,7 @@ object Presets {
                     float aWin = ang * 18.0;
                     float winLit = step(0.48, hash21(vec2(floor(aWin), 1.3))) * smoothstep(0.28, 0.42, fract(aWin)) * (1.0 - smoothstep(0.68, 0.80, fract(aWin)));
                     emissive += vec3(0.98, 0.94, 0.84) * winRim * winLit * 1.05;
-                } else {
+                } else if (ship < 2.5) {
                     float ang = atan(p.x, p.z - 0.58);
                     float rN = length(vec2(p.x / 0.98, (p.z - 0.58) / 0.68));
                     float winRim = smoothstep(0.76, 0.95, rN) * (1.0 - smoothstep(0.022, 0.056, abs(p.y - 0.28)));
@@ -884,10 +895,24 @@ object Presets {
                     float phaserRing = (1.0 - smoothstep(0.010, 0.028, abs(rN - 0.76)))
                         * smoothstep(0.300, 0.326, p.y);
                     emissive += mix(vec3(1.0, 0.58, 0.26), uPalette[3], 0.30) * phaserRing * 0.40;
+                } else {
+                    float ang = atan(p.x, p.z - 0.86);
+                    float rN = length(vec2(p.x, p.z - 0.86)) / 0.82;
+                    float winRim = smoothstep(0.88, 0.98, rN) * (1.0 - smoothstep(0.015, 0.040, abs(p.y - 0.25)));
+                    float aWin = ang * 24.0;
+                    float yDeck = floor(p.y * 44.0);
+                    float winLit = step(0.44, hash21(vec2(floor(aWin), yDeck)))
+                        * smoothstep(0.28, 0.40, fract(aWin))
+                        * (1.0 - smoothstep(0.68, 0.80, fract(aWin)));
+                    emissive += vec3(0.95, 0.96, 1.0) * winRim * winLit * 1.05;
+
+                    float phaserRing = (1.0 - smoothstep(0.010, 0.026, abs(rN - 0.86)))
+                        * smoothstep(0.270, 0.292, p.y);
+                    emissive += mix(vec3(1.0, 0.62, 0.30), uPalette[3], 0.28) * phaserRing * 0.38;
                 }
             } else if (abs(part - 1.0) < 0.2) {
-                float bZ = (ship < 0.5) ? 0.44 : ((ship < 1.5) ? 0.58 : 0.54);
-                float bY = (ship < 0.5) ? 0.358 : ((ship < 1.5) ? 0.405 : 0.408);
+                float bZ = (ship < 0.5) ? 0.44 : ((ship < 1.5) ? 0.58 : ((ship < 2.5) ? 0.54 : 0.87));
+                float bY = (ship < 0.5) ? 0.358 : ((ship < 1.5) ? 0.405 : ((ship < 2.5) ? 0.408 : 0.375));
                 float bridgeCrown = (1.0 - smoothstep(0.0, 0.088, length((p.xz - vec2(0.0, bZ)) / vec2(0.85, 1.15))))
                     * smoothstep(bY - 0.01, bY + 0.022, p.y);
                 emissive += mix(uPalette[1], vec3(0.94, 0.98, 1.0), 0.74) * bridgeCrown * (1.05 + uBeat * 0.45);
@@ -904,15 +929,15 @@ object Presets {
                         * smoothstep(0.018, 0.042, symP.x)
                         * (1.0 - smoothstep(0.011, 0.025, abs(p.y - 0.308)));
                 } else {
-                    float cxImp = (ship < 0.5) ? 0.328 : 0.340;
-                    float cyImp = (ship < 0.5) ? 0.228 : 0.275;
+                    float cxImp = (ship < 0.5) ? 0.328 : ((ship < 2.5) ? 0.340 : 0.410);
+                    float cyImp = (ship < 0.5) ? 0.228 : ((ship < 2.5) ? 0.275 : 0.095);
                     ventBand = (1.0 - smoothstep(0.068, 0.105, abs(symP.x - cxImp)))
                         * (1.0 - smoothstep(0.011, 0.026, abs(p.y - cyImp)));
                 }
                 emissive += mix(vec3(1.0, 0.34, 0.10), uPalette[1], 0.20) * rearFace * ventBand * (2.35 + uBeat * 0.90 + warpBoost * 0.65);
             } else if (abs(part - 4.0) < 0.2) {
                 float engSide = smoothstep(0.44, 0.78, abs(nLoc.x)) * step(-0.85, p.z) * step(p.z, 0.30);
-                float yRef = (ship > 0.5 && ship < 1.5) ? -0.14 : -0.055;
+                float yRef = (ship > 0.5 && ship < 1.5) ? -0.14 : ((ship < 2.5) ? -0.055 : 0.025);
                 float rowBand = (1.0 - smoothstep(0.014, 0.036, abs(p.y - yRef))) * (1.0 - decal.a * 0.90);
                 float zCell = p.z * 28.0;
                 float winLit = step(0.44, hash21(vec2(floor(zCell), 3.7)))
@@ -920,12 +945,13 @@ object Presets {
                     * (1.0 - smoothstep(0.68, 0.78, fract(zCell)));
                 emissive += vec3(0.96, 0.92, 0.82) * engSide * rowBand * winLit * 0.95;
 
-                float sternZ = (ship < 0.5) ? -1.03 : ((ship < 1.5) ? -0.92 : -1.00);
-                float sternY = (ship < 0.5) ? 0.032 : ((ship < 1.5) ? -0.108 : 0.012);
+                float sternZ = (ship < 0.5) ? -1.03 : ((ship < 1.5) ? -0.92 : ((ship < 2.5) ? -1.00 : -0.78));
+                float sternY = (ship < 0.5) ? 0.032 : ((ship < 1.5) ? -0.108 : ((ship < 2.5) ? 0.012 : 0.042));
+                float bayHalfW = (ship > 2.5) ? 0.100 : 0.052;
                 float sternFace = smoothstep(0.55, 0.88, -nLoc.z) * step(p.z, sternZ);
-                float bayRect = (1.0 - smoothstep(0.052, 0.078, symP.x))
+                float bayRect = (1.0 - smoothstep(bayHalfW, bayHalfW + 0.026, symP.x))
                     * (1.0 - smoothstep(0.020, 0.038, abs(p.y - sternY)));
-                float baySlit = (1.0 - smoothstep(0.044, 0.060, symP.x))
+                float baySlit = (1.0 - smoothstep(bayHalfW - 0.008, bayHalfW + 0.008, symP.x))
                     * (1.0 - smoothstep(0.005, 0.014, abs(p.y - sternY)));
                 litCol *= (1.0 - sternFace * bayRect * 0.72);
                 emissive += mix(vec3(0.75, 0.90, 1.0), uPalette[1], 0.28) * sternFace * baySlit * 1.15;
@@ -933,7 +959,8 @@ object Presets {
                 float dR;
                 if (ship < 0.5) dR = length(vec2(p.x / 0.172, (p.y + 0.050) / 0.102));
                 else if (ship < 1.5) dR = length(vec2(p.x / 0.188, (p.y + 0.140) / 0.188));
-                else dR = length(vec2(p.x / 0.224, (p.y + 0.068) / 0.105));
+                else if (ship < 2.5) dR = length(vec2(p.x / 0.224, (p.y + 0.068) / 0.105));
+                else dR = length(vec2(p.x / 0.152, (p.y + 0.015) / 0.088));
 
                 if (dR > 0.78) {
                     vec3 collar = vec3(0.58, 0.36, 0.18) * (0.28 + keyDiff * 0.85 + fillDiff);
@@ -962,29 +989,36 @@ object Presets {
                     float innerFace = (symP.x < 0.61) ? smoothstep(0.42, 0.78, abs(nLoc.x)) : 0.0;
                     float slat = 0.65 + 0.35 * step(0.35, fract(p.z * 14.0));
                     grilleGlow = inNacZ * innerFace * (1.0 - smoothstep(0.014, 0.032, abs(p.y - 0.40))) * slat * plasmaWave * 0.88;
-                } else {
+                } else if (ship < 2.5) {
                     float inNacZ = smoothstep(-1.18, -1.10, p.z) * (1.0 - smoothstep(-0.24, -0.15, p.z));
                     float sideGrille = inNacZ * (1.0 - smoothstep(0.020, 0.044, abs(p.y - 0.18))) * smoothstep(0.38, 0.78, abs(nLoc.x));
                     float topGrille = inNacZ * (1.0 - smoothstep(0.022, 0.058, abs(symP.x - 0.86))) * smoothstep(0.50, 0.84, nLoc.y);
                     grilleGlow = max(sideGrille, topGrille * 0.82) * plasmaWave;
+                } else {
+                    float inNacZ = smoothstep(-1.74, -1.64, p.z) * (1.0 - smoothstep(-0.14, -0.02, p.z));
+                    float sideGrille = inNacZ * (1.0 - smoothstep(0.018, 0.040, abs(p.y - 0.165))) * smoothstep(0.42, 0.80, abs(nLoc.x));
+                    float topGrille = inNacZ * (1.0 - smoothstep(0.016, 0.042, abs(symP.x - 0.78))) * smoothstep(0.54, 0.86, nLoc.y);
+                    grilleGlow = max(sideGrille, topGrille * 0.78) * plasmaWave;
                 }
                 emissive += mix(enginePlasmaCol, vec3(1.0), 0.38) * grilleGlow * (2.05 + uHigh * 0.68 + uBeat * 1.05 + warpBoost * 1.15);
             } else if (abs(part - 8.0) < 0.2) {
-                float bX = (ship < 0.5) ? 0.68 : ((ship < 1.5) ? 0.62 : 0.86);
-                float bY = (ship < 0.5) ? -0.02 : ((ship < 1.5) ? 0.40 : 0.18);
+                float bX = (ship < 0.5) ? 0.68 : ((ship < 1.5) ? 0.62 : ((ship < 2.5) ? 0.86 : 0.78));
+                float bY = (ship < 0.5) ? -0.02 : ((ship < 1.5) ? 0.40 : ((ship < 2.5) ? 0.18 : 0.165));
                 vec3 bussardCol = (ship < 0.5)
                     ? mix(vec3(1.0, 0.28, 0.10), uPalette[3], 0.28)
-                    : (ship < 1.5) ? vec3(1.0, 0.34, 0.06) : vec3(1.0, 0.12, 0.10);
+                    : (ship < 1.5) ? vec3(1.0, 0.34, 0.06)
+                    : (ship < 2.5) ? vec3(1.0, 0.12, 0.10)
+                    : mix(vec3(0.22, 0.74, 1.0), uPalette[1], 0.25);
                 float frontFactor = smoothstep(-0.22, 0.52, nLoc.z);
                 float swirl = 0.82 + 0.18 * sin(atan(p.y - bY, symP.x - bX) * 5.0 - uFlowTime * 9.5);
                 litCol *= 0.28;
                 emissive += mix(bussardCol, vec3(1.0, 0.80, 0.45), 0.28 + 0.22 * frontFactor)
                     * (0.98 + frontFactor * 0.80) * swirl * (1.0 + uBass * 0.48 + warpBoost * 0.55);
             } else if (abs(part - 9.0) < 0.2) {
-                float nX = (ship < 0.5) ? 0.68 : ((ship < 1.5) ? 0.62 : 0.86);
-                float nY = (ship < 0.5) ? -0.02 : ((ship < 1.5) ? 0.40 : 0.18);
-                float rxN = (ship < 0.5) ? 0.056 : ((ship < 1.5) ? 0.068 : 0.082);
-                float ryN = (ship < 0.5) ? 0.040 : ((ship < 1.5) ? 0.068 : 0.044);
+                float nX = (ship < 0.5) ? 0.68 : ((ship < 1.5) ? 0.62 : ((ship < 2.5) ? 0.86 : 0.78));
+                float nY = (ship < 0.5) ? -0.02 : ((ship < 1.5) ? 0.40 : ((ship < 2.5) ? 0.18 : 0.165));
+                float rxN = (ship < 0.5) ? 0.056 : ((ship < 1.5) ? 0.068 : ((ship < 2.5) ? 0.082 : 0.050));
+                float ryN = (ship < 0.5) ? 0.040 : ((ship < 1.5) ? 0.068 : ((ship < 2.5) ? 0.044 : 0.040));
                 float dNoz = length(vec2((symP.x - nX) / rxN, (p.y - nY) / ryN));
                 if (ship > 0.5 && ship < 1.5) {
                     float rearFace = smoothstep(0.25, 0.80, -nLoc.z);
@@ -1001,6 +1035,14 @@ object Presets {
                     float tipGlow = smoothstep(0.46, 0.58, p.z);
                     litCol = vec3(0.75, 0.58, 0.34) * (0.35 + keyDiff * 0.75);
                     emissive += vec3(1.0, 0.82, 0.42) * tipGlow * (1.2 + uBeat * 0.55);
+                } else if (ship > 2.5) {
+                    float rRing = length(vec2(p.x, p.z - 0.86));
+                    float ang = atan(p.x, p.z - 0.86);
+                    float edgeGlow = max(smoothstep(0.402, 0.426, rRing), 1.0 - smoothstep(0.272, 0.296, rRing));
+                    float spinWave = 0.5 + 0.5 * sin(ang * 6.0 - uFlowTime * (3.2 + uBass * 2.2));
+                    float spinPulse = 0.42 + 0.58 * (spinWave * spinWave);
+                    vec3 sporeCol = mix(vec3(0.18, 0.78, 1.0), uPalette[1], 0.25);
+                    emissive += sporeCol * edgeGlow * spinPulse * (1.65 + uBass * 0.70 + uBeat * 0.90);
                 } else {
                     float slit = smoothstep(0.55, 0.90, nLoc.z) * (1.0 - smoothstep(0.025, 0.045, abs(p.x)));
                     emissive += vec3(1.0, 0.42, 0.16) * slit * (1.35 + uBeat * 0.55);

@@ -18,8 +18,9 @@ import kotlin.math.sin
 
 object StarshipDecalAtlas {
 
-    const val ATLAS_WIDTH = 1024
+    const val ATLAS_WIDTH = 2048
     const val ATLAS_HEIGHT = 2048
+    const val BAND_WIDTH = 1024f
     const val BAND_HEIGHT = 640f
     const val BAND_STRIDE = 682f
 
@@ -31,9 +32,23 @@ object StarshipDecalAtlas {
         val boldCond = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         val boldSans = Typeface.create("sans-serif", Typeface.BOLD)
 
+        canvas.save()
         drawVoyagerBand(canvas, 0f, boldCond, boldSans)
-        drawEnterpriseTosBand(canvas, BAND_STRIDE, boldCond, boldSans)
-        drawEnterpriseDBand(canvas, BAND_STRIDE * 2f, boldCond, boldSans)
+        canvas.restore()
+
+        canvas.save()
+        canvas.translate(BAND_WIDTH, 0f)
+        drawEnterpriseTosBand(canvas, 0f, boldCond, boldSans)
+        canvas.restore()
+
+        canvas.save()
+        drawEnterpriseDBand(canvas, BAND_STRIDE, boldCond, boldSans)
+        canvas.restore()
+
+        canvas.save()
+        canvas.translate(BAND_WIDTH, 0f)
+        drawDiscoveryBand(canvas, BAND_STRIDE, boldCond, boldSans)
+        canvas.restore()
 
         val texIds = IntArray(1)
         GLES30.glGenTextures(1, texIds, 0)
@@ -348,6 +363,91 @@ object StarshipDecalAtlas {
             registry = "NCC-1701-D",
             stripePrimary = dBurgundy,
             stripeSecondary = dBlue,
+            ink = dInk,
+            rim = dRim,
+            boldCond = boldCond,
+            boldSans = boldSans
+        )
+    }
+
+    private fun drawDiscoveryBand(canvas: Canvas, topY: Float, boldCond: Typeface, boldSans: Typeface) {
+        val dInk = Color.argb(245, 18, 22, 30)
+        val dRim = Color.argb(200, 224, 234, 246)
+        val dCopper = Color.argb(235, 198, 128, 62)
+        val dCyan = Color.argb(225, 56, 186, 238)
+
+        val dCx = 256f
+        val dCy = topY + 256f
+        canvas.save()
+        canvas.clipRect(0f, topY, 512f, topY + 512f)
+
+        val stripe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+        }
+        stripe.color = dCopper
+        stripe.strokeWidth = 5f
+        canvas.drawCircle(dCx, dCy, 236f, stripe)
+        stripe.color = dCyan
+        stripe.strokeWidth = 3f
+        canvas.drawCircle(dCx, dCy, 180f, stripe)
+
+        val nameArc = makeArcPath(dCx, dCy, 212f, 212f, 204f, 132f)
+        drawCurvedText(
+            canvas, "U.S.S. DISCOVERY", nameArc,
+            makeTextPaint(boldCond, 24f, dInk, 0.14f),
+            makeOutlinePaint(boldCond, 24f, dRim, 2.8f, 0.14f)
+        )
+
+        val aftArc = makeArcPath(dCx, dCy, 206f, 206f, 128f, -76f)
+        drawCurvedText(
+            canvas, "NCC-1031", aftArc,
+            makeTextPaint(boldSans, 22f, dInk, 0.12f),
+            makeOutlinePaint(boldSans, 22f, dRim, 2.6f, 0.12f)
+        )
+
+        val flankFill = makeTextPaint(boldCond, 18f, dInk, 0.10f)
+        val flankEdge = makeOutlinePaint(boldCond, 18f, dRim, 2.2f, 0.10f)
+        canvas.save()
+        canvas.rotate(-90f, dCx - 206f, dCy)
+        drawTextWithSoftEdge(canvas, "NCC-1031", dCx - 206f, dCy + 6f, flankFill, flankEdge)
+        canvas.restore()
+        canvas.save()
+        canvas.rotate(90f, dCx + 206f, dCy)
+        drawTextWithSoftEdge(canvas, "NCC-1031", dCx + 206f, dCy + 6f, flankFill, flankEdge)
+        canvas.restore()
+        canvas.restore()
+
+        val vCx = 768f
+        val vCy = topY + 256f
+        canvas.save()
+        canvas.clipRect(512f, topY, 1024f, topY + 512f)
+        stripe.color = dCopper
+        stripe.strokeWidth = 4f
+        canvas.drawCircle(vCx, vCy, 234f, stripe)
+        stripe.color = dCyan
+        stripe.strokeWidth = 3f
+        canvas.drawCircle(vCx, vCy, 182f, stripe)
+        val vNameArc = makeArcPath(vCx, vCy, 210f, 210f, 208f, 124f)
+        drawCurvedText(
+            canvas, "NCC-1031", vNameArc,
+            makeTextPaint(boldSans, 24f, dInk, 0.12f),
+            makeOutlinePaint(boldSans, 24f, dRim, 2.8f, 0.12f)
+        )
+        val vAftArc = makeArcPath(vCx, vCy, 206f, 206f, 134f, -88f)
+        drawCurvedText(
+            canvas, "U.S.S. DISCOVERY", vAftArc,
+            makeTextPaint(boldCond, 20f, dInk, 0.12f),
+            makeOutlinePaint(boldCond, 20f, dRim, 2.4f, 0.12f)
+        )
+        canvas.restore()
+
+        drawSideStrip(
+            canvas, topY + 512f,
+            shipName = "U.S.S. DISCOVERY",
+            registry = "NCC-1031",
+            stripePrimary = dCopper,
+            stripeSecondary = dCyan,
             ink = dInk,
             rim = dRim,
             boldCond = boldCond,

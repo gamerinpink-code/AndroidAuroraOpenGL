@@ -25,6 +25,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
@@ -50,6 +51,7 @@ import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var rootLayout: FrameLayout
     private lateinit var audioEngine: AudioEngine
     private lateinit var glView: AuroraGLSurfaceView
     private lateinit var hudLabel: TextView
@@ -73,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private var lastInputWasTouch = false
     private var hudAnimToken = 0
     private var postSplashHudPending = false
+    private var postSplashHudShownAtMs = 0L
 
     // Bulletproof 2-stage splash & permission lifecycle state (Mic -> Notification Access -> 1.25s hold!)
     private var isActivityResumed = false
@@ -94,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     private val splashDurationMs = 2650L
     private val splashPostPermHoldMs = 1250L
     private val splashFadeMs = 650L
+    private val postSplashHudHoldMs = 5000L
     private val hudHoldMs = 4000L
     private val hudFadeMs = 500L
 
@@ -116,14 +120,14 @@ class MainActivity : AppCompatActivity() {
 
     private val hudHideRunnable = Runnable {
         val token = hudAnimToken
-        if (!::hudLabel.isInitialized || hudLabel.visibility != View.VISIBLE) return@Runnable
+        if (!::hudLabel.isInitialized) return@Runnable
         hudLabel.animate().cancel()
         hudLabel.animate()
             .alpha(0f)
             .setDuration(hudFadeMs)
             .withEndAction {
                 if (hudAnimToken == token) {
-                    hudLabel.visibility = View.INVISIBLE
+                    hudLabel.alpha = 0f
                 }
             }
             .start()
@@ -179,7 +183,7 @@ class MainActivity : AppCompatActivity() {
         slideshowEnabled = prefs.getBoolean("slideshow_enabled", false)
         audioEngine.gain = gainValue
 
-        // Transparent, borderless HUD label with crisp drop shadow (hidden until splash ends)
+        // Transparent, borderless HUD label with crisp drop shadow (always laid out; revealed via alpha)
         hudLabel = TextView(this).apply {
             setTextColor(Color.WHITE)
             background = null
@@ -190,8 +194,9 @@ class MainActivity : AppCompatActivity() {
             isClickable = false
             isFocusable = false
             isFocusableInTouchMode = false
+            translationZ = dp(12).toFloat()
             alpha = 0f
-            visibility = View.INVISIBLE
+            visibility = View.VISIBLE
         }
 
         // Transparent, borderless centered "NO AUDIO DETECTED" banner
@@ -275,6 +280,7 @@ class MainActivity : AppCompatActivity() {
         // Lightweight OLED AoM Splash Screen (pure #000000 background + ring + pre-baked glow)
         splashOverlay = SplashOverlayView(this).apply {
             alpha = 1f
+            translationZ = dp(24).toFloat()
             setProgressTarget(splashDurationMs / 1000f)
             setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -291,7 +297,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val root = FrameLayout(this).apply {
+        rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(glView, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -314,7 +320,7 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.START
             ).apply {
-                val hMargin = dp(28)
+                val hMargin = if (isTelevisionDevice()) dp(48) else dp(28)
                 val bMargin = dp(28)
                 setMargins(hMargin, 0, hMargin, bMargin)
             })
@@ -323,7 +329,7 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
         }
-        setContentView(root)
+        setContentView(rootLayout)
         hideSystemBars()
 
         NowPlayingBus.listener = nowPlayingListener
@@ -453,7 +459,6 @@ class MainActivity : AppCompatActivity() {
             .scaleY(if (quick) 1.02f else 1.045f)
             .setDuration(fadeDuration)
             .setInterpolator(DecelerateInterpolator())
-            .withLayer()
             .withEndAction { finishSplash() }
             .start()
     }
@@ -463,23 +468,29 @@ class MainActivity : AppCompatActivity() {
         splashDone = true
         splashDismissing = false
         splashDismissScheduled = false
-        postSplashHudPending = true
         mainHandler.removeCallbacks(splashFinishFallbackRunnable)
-        glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+
         splashOverlay.animate().cancel()
         splashOverlay.stopAnimation()
         splashOverlay.releaseResources()
         splashOverlay.alpha = 0f
         splashOverlay.visibility = View.GONE
-        hudLabel.bringToFront()
+        (splashOverlay.parent as? ViewGroup)?.removeView(splashOverlay)
+
+        glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         glView.requestFocus()
-        mainHandler.post { showPendingPostSplashHud() }
+
+        postSplashHudPending = true
+        if (isActivityResumed) {
+            showPendingPostSplashHud()
+        }
     }
 
     private fun showPendingPostSplashHud() {
-        if (!splashDone || !postSplashHudPending || !isActivityResumed || isFinishing || isDestroyed) return
+        if (!splashDone || !postSplashHudPending || isFinishing || isDestroyed) return
         postSplashHudPending = false
-        applySelection(showBanner = true)
+        postSplashHudShownAtMs = SystemClock.elapsedRealtime()
+        applySelection(showBanner = true, holdMs = postSplashHudHoldMs)
     }
 
     private fun setupTouchControls() {
@@ -768,33 +779,35 @@ class MainActivity : AppCompatActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
-    private fun applySelection(showBanner: Boolean) {
+    private fun buildHudText(): String {
+        val pName = Presets.ALL[presetIdx].name
+        val cName = Presets.PALETTES[paletteIdx].name
+        val gainStr = String.format(Locale.US, "%.1fx", gainValue)
+        val slideStr = if (slideshowEnabled) "Auto-Cycle: ON" else "Auto-Cycle: OFF"
+        val controlsHint = if (lastInputWasTouch) {
+            "Swipe \u25C0\u25B6 Preset   Swipe \u25B2\u25BC Color   Tap HUD   2\u00D7Tap Gain   Hold Auto-Cycle"
+        } else {
+            "\u25C0 \u25B6 Preset   \u25B2 \u25BC Color   OK Cycle Gain   Hold OK Auto-Cycle"
+        }
+        return "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  \u2022  $slideStr  (${audioEngine.statusText})\n$controlsHint"
+    }
+
+    private fun applySelection(showBanner: Boolean, holdMs: Long = hudHoldMs) {
         glView.renderer.activePresetIndex = presetIdx
         glView.renderer.activePaletteIndex = paletteIdx
         prefs.edit().putInt("last_preset", presetIdx).apply()
 
-        if (showBanner && splashDone && ::hudLabel.isInitialized) {
-            val pName = Presets.ALL[presetIdx].name
-            val cName = Presets.PALETTES[paletteIdx].name
-            val gainStr = String.format(Locale.US, "%.1fx", gainValue)
-            val slideStr = if (slideshowEnabled) "Auto-Cycle: ON" else "Auto-Cycle: OFF"
-            val controlsHint = if (lastInputWasTouch) {
-                "Swipe \u25C0\u25B6 Preset   Swipe \u25B2\u25BC Color   Tap HUD   2\u00D7Tap Gain   Hold Auto-Cycle"
-            } else {
-                "\u25C0 \u25B6 Preset   \u25B2 \u25BC Color   OK Cycle Gain   Hold OK Auto-Cycle"
+        if (::hudLabel.isInitialized) {
+            hudLabel.text = buildHudText()
+            if (showBanner && splashDone) {
+                ++hudAnimToken
+                mainHandler.removeCallbacks(hudHideRunnable)
+                hudLabel.animate().cancel()
+                hudLabel.visibility = View.VISIBLE
+                hudLabel.alpha = 1f
+                hudLabel.invalidate()
+                mainHandler.postDelayed(hudHideRunnable, holdMs)
             }
-
-            hudLabel.text =
-                "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  \u2022  $slideStr  (${audioEngine.statusText})\n$controlsHint"
-            ++hudAnimToken
-            mainHandler.removeCallbacks(hudHideRunnable)
-            hudLabel.animate().cancel()
-            hudLabel.bringToFront()
-            hudLabel.visibility = View.VISIBLE
-            hudLabel.alpha = 1f
-            hudLabel.requestLayout()
-            hudLabel.invalidate()
-            mainHandler.postDelayed(hudHideRunnable, hudHoldMs)
         }
     }
 
@@ -814,7 +827,7 @@ class MainActivity : AppCompatActivity() {
         if (splashDone) {
             glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             if (postSplashHudPending) {
-                mainHandler.post { showPendingPostSplashHud() }
+                showPendingPostSplashHud()
             }
         } else {
             // Returning from the 2nd permission screen (Notification Access Settings):
@@ -861,11 +874,15 @@ class MainActivity : AppCompatActivity() {
         splashDismissScheduled = false
         mainHandler.removeCallbacks(slideshowRunnable)
         mainHandler.removeCallbacks(notifPromptRunnable)
+        if (splashDone && postSplashHudShownAtMs > 0L &&
+            SystemClock.elapsedRealtime() - postSplashHudShownAtMs < 1500L
+        ) {
+            postSplashHudPending = true
+        }
         if (::hudLabel.isInitialized) {
             ++hudAnimToken
             hudLabel.animate().cancel()
             hudLabel.alpha = 0f
-            hudLabel.visibility = View.INVISIBLE
         }
         if (!notifSettingsLaunched) {
             notifSettingsLaunchScheduled = false
