@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.opengl.GLSurfaceView
 import android.os.Build
@@ -19,6 +20,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.InputDevice
@@ -32,10 +34,12 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -51,10 +55,17 @@ import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
+    private companion object {
+        const val HUD_LOG_TAG = "AuroraHUD"
+    }
+
     private lateinit var rootLayout: FrameLayout
     private lateinit var audioEngine: AudioEngine
     private lateinit var glView: AuroraGLSurfaceView
     private lateinit var hudLabel: TextView
+    private lateinit var hudPopupRoot: FrameLayout
+    private lateinit var hudPopupText: TextView
+    private lateinit var hudPopup: PopupWindow
     private lateinit var noAudioBanner: TextView
     private lateinit var nowPlayingCard: LinearLayout
     private lateinit var albumArtView: ImageView
@@ -74,10 +85,11 @@ class MainActivity : AppCompatActivity() {
     private var longPressHandled = false
     private var lastInputWasTouch = false
     private var hudAnimToken = 0
+    private var usingPopupFallback = false
     private var postSplashHudPending = false
     private var postSplashHudShownAtMs = 0L
 
-    // Bulletproof 2-stage splash & permission lifecycle state (Mic -> Notification Access -> 1.25s hold!)
+    // 2-stage splash & permission lifecycle state (Mic -> Notification Access -> 1.25s hold)
     private var isActivityResumed = false
     private var permissionDialogActive = false
     private var pausedForPermission = false
@@ -97,9 +109,9 @@ class MainActivity : AppCompatActivity() {
     private val splashDurationMs = 2650L
     private val splashPostPermHoldMs = 1250L
     private val splashFadeMs = 650L
-    private val postSplashHudHoldMs = 5000L
-    private val hudHoldMs = 4000L
-    private val hudFadeMs = 500L
+    private val postSplashHudHoldMs = 7000L
+    private val hudHoldMs = 4500L
+    private val hudFadeMs = 600L
 
     // Gain steps cycled with short press of OK / Center button or Double Tap
     private val gainSteps = floatArrayOf(0.2f, 0.3f, 0.4f, 0.6f, 0.8f, 1.0f, 1.3f, 1.6f)
@@ -115,22 +127,36 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val splashFinishFallbackRunnable = Runnable {
+        Log.d(HUD_LOG_TAG, "splashFinishFallbackRunnable triggered")
         finishSplash()
     }
 
     private val hudHideRunnable = Runnable {
         val token = hudAnimToken
-        if (!::hudLabel.isInitialized) return@Runnable
-        hudLabel.animate().cancel()
-        hudLabel.animate()
-            .alpha(0f)
-            .setDuration(hudFadeMs)
-            .withEndAction {
-                if (hudAnimToken == token) {
-                    hudLabel.alpha = 0f
+        if (!usingPopupFallback && ::hudPopup.isInitialized && hudPopup.isShowing) {
+            hudPopupText.animate().cancel()
+            hudPopupText.animate()
+                .alpha(0f)
+                .setDuration(hudFadeMs)
+                .withEndAction {
+                    if (hudAnimToken == token) {
+                        dismissHudPopupSafe()
+                    }
                 }
-            }
-            .start()
+                .start()
+        } else if (::hudLabel.isInitialized) {
+            hudLabel.animate().cancel()
+            hudLabel.animate()
+                .alpha(0f)
+                .setDuration(hudFadeMs)
+                .withEndAction {
+                    if (hudAnimToken == token) {
+                        hudLabel.alpha = 0f
+                        hudLabel.visibility = View.GONE
+                    }
+                }
+                .start()
+        }
     }
 
     private val notifPromptRunnable = Runnable {
@@ -142,7 +168,6 @@ class MainActivity : AppCompatActivity() {
             try {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             } catch (_: Exception) {
-                // Rare ROM without Notification Listener Settings screen: never hang splash!
                 completePermissionsAndHoldSplash()
             }
         } else if (!splashDone && waitingForNotifSettings) {
@@ -183,20 +208,48 @@ class MainActivity : AppCompatActivity() {
         slideshowEnabled = prefs.getBoolean("slideshow_enabled", false)
         audioEngine.gain = gainValue
 
-        // Transparent, borderless HUD label with crisp drop shadow (always laid out; revealed via alpha)
-        hudLabel = TextView(this).apply {
-            setTextColor(Color.WHITE)
+        // In-window transparent, borderless fallback HUD (used only if PopupWindow fails)
+        hudLabel = createHudTextView().apply {
+            alpha = 0f
+            visibility = View.GONE
+        }
+
+        // Dedicated non-focusable, non-touchable PopupWindow layer strictly above GLSurfaceView
+        hudPopupText = createHudTextView().apply {
+            alpha = 1f
+            visibility = View.VISIBLE
+        }
+        hudPopupRoot = FrameLayout(this).apply {
             background = null
-            setShadowLayer(8f, 0f, 2f, Color.argb(230, 0, 0, 0))
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            setLineSpacing(dp(2).toFloat(), 1.0f)
-            textSize = 17f
             isClickable = false
             isFocusable = false
             isFocusableInTouchMode = false
-            translationZ = dp(12).toFloat()
-            alpha = 0f
-            visibility = View.VISIBLE
+            addView(
+                hudPopupText,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.START
+                )
+            )
+        }
+        hudPopup = PopupWindow(
+            hudPopupRoot,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            false
+        ).apply {
+            isFocusable = false
+            isTouchable = false
+            isOutsideTouchable = false
+            isClippingEnabled = false
+            isAttachedInDecor = false
+            animationStyle = 0
+            elevation = 0f
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                setIsLaidOutInScreen(true)
+            }
         }
 
         // Transparent, borderless centered "NO AUDIO DETECTED" banner
@@ -280,7 +333,6 @@ class MainActivity : AppCompatActivity() {
         // Lightweight OLED AoM Splash Screen (pure #000000 background + ring + pre-baked glow)
         splashOverlay = SplashOverlayView(this).apply {
             alpha = 1f
-            translationZ = dp(24).toFloat()
             setProgressTarget(splashDurationMs / 1000f)
             setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -320,8 +372,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.START
             ).apply {
-                val hMargin = if (isTelevisionDevice()) dp(48) else dp(28)
-                val bMargin = dp(28)
+                val hMargin = if (isTelevisionDevice()) dp(48) else dp(24)
+                val bMargin = if (isTelevisionDevice()) dp(40) else dp(32)
                 setMargins(hMargin, 0, hMargin, bMargin)
             })
             addView(splashOverlay, FrameLayout.LayoutParams(
@@ -331,12 +383,64 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(rootLayout)
         hideSystemBars()
+        updateHudLayoutMargins()
 
         NowPlayingBus.listener = nowPlayingListener
         NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
 
         applySelection(showBanner = false)
         ensurePermissions()
+    }
+
+    private fun createHudTextView(): TextView {
+        val isTv = isTelevisionDevice()
+        return TextView(this).apply {
+            setTextColor(Color.WHITE)
+            background = null
+            setShadowLayer(10f, 0f, 2f, Color.argb(245, 0, 0, 0))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setLineSpacing(dp(3).toFloat(), 1.0f)
+            textSize = if (isTv) 17f else 13.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            isClickable = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+        }
+    }
+
+    private fun updateHudLayoutMargins() {
+        val isTv = isTelevisionDevice()
+        val baseH = if (isTv) dp(48) else dp(24)
+        val baseB = if (isTv) dp(40) else dp(32)
+        val insets = ViewCompat.getRootWindowInsets(window.decorView)
+            ?.getInsets(WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout())
+        val sideInset = if (insets != null) maxOf(insets.left, insets.right) else 0
+        val bottomInset = insets?.bottom ?: 0
+
+        val hMargin = maxOf(baseH, sideInset + dp(12))
+        val bMargin = maxOf(baseB, bottomInset + dp(12))
+
+        if (::hudPopupRoot.isInitialized) {
+            hudPopupRoot.setPadding(hMargin, dp(10), hMargin, bMargin)
+        }
+        if (::hudLabel.isInitialized) {
+            val lp = hudLabel.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null) {
+                lp.setMargins(hMargin, 0, hMargin, bMargin)
+                hudLabel.layoutParams = lp
+            }
+        }
+    }
+
+    private fun dismissHudPopupSafe() {
+        if (!::hudPopup.isInitialized) return
+        try {
+            if (hudPopup.isShowing) {
+                hudPopup.dismiss()
+            }
+        } catch (e: Exception) {
+            Log.w(HUD_LOG_TAG, "Ignored error dismissing HUD popup", e)
+        }
     }
 
     private fun hideSystemBars() {
@@ -443,7 +547,7 @@ class MainActivity : AppCompatActivity() {
         splashDismissScheduled = false
         mainHandler.removeCallbacks(splashDismissRunnable)
 
-        // Wake continuous GL rendering right as the splash fades out, cached in a GPU layer
+        // Wake continuous GL rendering right as the splash fades out
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         glView.requestRender()
         splashOverlay.pauseAnimation()
@@ -475,12 +579,15 @@ class MainActivity : AppCompatActivity() {
         splashOverlay.releaseResources()
         splashOverlay.alpha = 0f
         splashOverlay.visibility = View.GONE
-        (splashOverlay.parent as? ViewGroup)?.removeView(splashOverlay)
+        rootLayout.post {
+            (splashOverlay.parent as? ViewGroup)?.removeView(splashOverlay)
+        }
 
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         glView.requestFocus()
 
         postSplashHudPending = true
+        Log.d(HUD_LOG_TAG, "finishSplash resumed=$isActivityResumed touch=$lastInputWasTouch")
         if (isActivityResumed) {
             showPendingPostSplashHud()
         }
@@ -488,9 +595,76 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPendingPostSplashHud() {
         if (!splashDone || !postSplashHudPending || isFinishing || isDestroyed) return
-        postSplashHudPending = false
-        postSplashHudShownAtMs = SystemClock.elapsedRealtime()
-        applySelection(showBanner = true, holdMs = postSplashHudHoldMs)
+        applySelection(showBanner = true, holdMs = postSplashHudHoldMs, isPostSplash = true)
+    }
+
+    private fun showHudOverlay(holdMs: Long, isPostSplash: Boolean) {
+        val token = ++hudAnimToken
+        mainHandler.removeCallbacks(hudHideRunnable)
+
+        val text = buildHudText()
+        if (::hudLabel.isInitialized) {
+            hudLabel.text = text
+            hudLabel.animate().cancel()
+        }
+        if (::hudPopupText.isInitialized) {
+            hudPopupText.text = text
+            hudPopupText.animate().cancel()
+        }
+        updateHudLayoutMargins()
+
+        val decorView = window.decorView
+        if (!decorView.isAttachedToWindow || decorView.windowToken == null) {
+            Log.d(HUD_LOG_TAG, "decorView not attached yet; deferring HUD token=$token")
+            decorView.post {
+                if (hudAnimToken == token && isActivityResumed && !isFinishing && !isDestroyed) {
+                    presentHudNow(token, holdMs, isPostSplash)
+                }
+            }
+            return
+        }
+        presentHudNow(token, holdMs, isPostSplash)
+    }
+
+    private fun presentHudNow(token: Int, holdMs: Long, isPostSplash: Boolean) {
+        if (hudAnimToken != token || !isActivityResumed || isFinishing || isDestroyed) return
+        if (isPostSplash) {
+            postSplashHudPending = false
+            postSplashHudShownAtMs = SystemClock.elapsedRealtime()
+        }
+
+        val decorView = window.decorView
+        try {
+            if (!decorView.isAttachedToWindow || decorView.windowToken == null) {
+                throw IllegalStateException("decorView windowToken unavailable")
+            }
+            hudLabel.alpha = 0f
+            hudLabel.visibility = View.GONE
+            hudPopupRoot.visibility = View.VISIBLE
+            hudPopupText.visibility = View.VISIBLE
+            hudPopupText.alpha = 1f
+            hudPopupText.requestLayout()
+
+            if (!hudPopup.isShowing) {
+                hudPopup.showAtLocation(decorView, Gravity.BOTTOM or Gravity.START, 0, 0)
+                Log.d(HUD_LOG_TAG, "PopupWindow shown hold=${holdMs}ms touch=$lastInputWasTouch")
+            } else {
+                hudPopup.update()
+                Log.d(HUD_LOG_TAG, "PopupWindow updated hold=${holdMs}ms touch=$lastInputWasTouch")
+            }
+            usingPopupFallback = false
+        } catch (e: Exception) {
+            Log.w(HUD_LOG_TAG, "PopupWindow failed; using in-window fallback HUD", e)
+            dismissHudPopupSafe()
+            usingPopupFallback = true
+            hudLabel.visibility = View.VISIBLE
+            hudLabel.alpha = 1f
+            hudLabel.bringToFront()
+            hudLabel.requestLayout()
+            hudLabel.invalidate()
+        }
+
+        mainHandler.postDelayed(hudHideRunnable, holdMs)
     }
 
     private fun setupTouchControls() {
@@ -678,6 +852,10 @@ class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             hideSystemBars()
+            updateHudLayoutMargins()
+            if (splashDone && postSplashHudPending && isActivityResumed) {
+                showPendingPostSplashHud()
+            }
         }
         // Safety net for Android TV ROMs if a system permission screen closes without expected ordering
         if (hasFocus && !splashDone) {
@@ -785,28 +963,29 @@ class MainActivity : AppCompatActivity() {
         val gainStr = String.format(Locale.US, "%.1fx", gainValue)
         val slideStr = if (slideshowEnabled) "Auto-Cycle: ON" else "Auto-Cycle: OFF"
         val controlsHint = if (lastInputWasTouch) {
-            "Swipe \u25C0\u25B6 Preset   Swipe \u25B2\u25BC Color   Tap HUD   2\u00D7Tap Gain   Hold Auto-Cycle"
+            "Swipe \u25C0\uFE0E\u25B6\uFE0E Preset   Swipe \u25B2\uFE0E\u25BC\uFE0E Color   Tap HUD   2\u00D7Tap Gain   Hold Auto-Cycle"
         } else {
-            "\u25C0 \u25B6 Preset   \u25B2 \u25BC Color   OK Cycle Gain   Hold OK Auto-Cycle"
+            "\u25C0\uFE0E \u25B6\uFE0E Preset   \u25B2\uFE0E \u25BC\uFE0E Color   OK Cycle Gain   Hold OK Auto-Cycle"
         }
         return "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  \u2022  $slideStr  (${audioEngine.statusText})\n$controlsHint"
     }
 
-    private fun applySelection(showBanner: Boolean, holdMs: Long = hudHoldMs) {
+    private fun applySelection(
+        showBanner: Boolean,
+        holdMs: Long = hudHoldMs,
+        isPostSplash: Boolean = false
+    ) {
         glView.renderer.activePresetIndex = presetIdx
         glView.renderer.activePaletteIndex = paletteIdx
         prefs.edit().putInt("last_preset", presetIdx).apply()
 
-        if (::hudLabel.isInitialized) {
-            hudLabel.text = buildHudText()
-            if (showBanner && splashDone) {
-                ++hudAnimToken
-                mainHandler.removeCallbacks(hudHideRunnable)
-                hudLabel.animate().cancel()
-                hudLabel.visibility = View.VISIBLE
-                hudLabel.alpha = 1f
-                hudLabel.invalidate()
-                mainHandler.postDelayed(hudHideRunnable, holdMs)
+        if (showBanner && splashDone) {
+            showHudOverlay(holdMs = holdMs, isPostSplash = isPostSplash)
+        } else if (::hudLabel.isInitialized) {
+            val text = buildHudText()
+            hudLabel.text = text
+            if (::hudPopupText.isInitialized) {
+                hudPopupText.text = text
             }
         }
     }
@@ -831,7 +1010,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             // Returning from the 2nd permission screen (Notification Access Settings):
-            // keep the AoM splash logo brightly visible for ~1.25s before fading out!
+            // keep the AoM splash logo brightly visible for ~1.25s before fading out
             if (waitingForNotifSettings) {
                 if (pausedForNotifSettings || notifSettingsLaunched || !shouldPromptNotificationAccess()) {
                     completePermissionsAndHoldSplash()
@@ -874,15 +1053,19 @@ class MainActivity : AppCompatActivity() {
         splashDismissScheduled = false
         mainHandler.removeCallbacks(slideshowRunnable)
         mainHandler.removeCallbacks(notifPromptRunnable)
+
         if (splashDone && postSplashHudShownAtMs > 0L &&
-            SystemClock.elapsedRealtime() - postSplashHudShownAtMs < 1500L
+            SystemClock.elapsedRealtime() - postSplashHudShownAtMs < 2000L
         ) {
             postSplashHudPending = true
         }
+
+        ++hudAnimToken
+        dismissHudPopupSafe()
         if (::hudLabel.isInitialized) {
-            ++hudAnimToken
             hudLabel.animate().cancel()
             hudLabel.alpha = 0f
+            hudLabel.visibility = View.GONE
         }
         if (!notifSettingsLaunched) {
             notifSettingsLaunchScheduled = false
@@ -904,6 +1087,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        dismissHudPopupSafe()
         if (NowPlayingBus.listener === nowPlayingListener) {
             NowPlayingBus.listener = null
         }
