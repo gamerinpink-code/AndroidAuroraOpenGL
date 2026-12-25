@@ -33,7 +33,7 @@ class StarshipMesh {
         // Warp trail ribbon layout: anchor(3) + params(4) + style(4) = 11 floats (44 bytes)
         private const val TRAIL_FLOATS = 11
         private const val TRAIL_STRIDE = TRAIL_FLOATS * 4
-        private const val TRAIL_SEGMENTS = 18
+        private const val TRAIL_SEGMENTS = 12
 
         // Beacon/flare quad layout: center(3) + corner(2) + meta(2) = 7 floats (28 bytes)
         private const val BEACON_FLOATS = 7
@@ -540,11 +540,11 @@ class StarshipMesh {
 
         val specs = listOf(
             // Twin main warp nacelle plasma ribbons (shifted rigidly with nacelles via uNacelleAngle)
-            TrailSpec(Vec3(0.68f, NACELLE_HINGE_Y, -1.368f), 0.068f, 2.25f, 4.6f, 0.50f, 14.0f, 0f),
-            TrailSpec(Vec3(-0.68f, NACELLE_HINGE_Y, -1.368f), 0.068f, 2.25f, 4.6f, 0.50f, 14.0f, 0f),
+            TrailSpec(Vec3(0.68f, NACELLE_HINGE_Y, -1.368f), 0.058f, 1.55f, 4.0f, 0.54f, 14.0f, 0f),
+            TrailSpec(Vec3(-0.68f, NACELLE_HINGE_Y, -1.368f), 0.058f, 1.55f, 4.0f, 0.54f, 14.0f, 0f),
             // Twin razor-thin outer slipstream wisps
-            TrailSpec(Vec3(0.765f, NACELLE_HINGE_Y, -1.18f), 0.028f, 1.85f, 3.8f, 0.62f, 20.0f, 1f),
-            TrailSpec(Vec3(-0.765f, NACELLE_HINGE_Y, -1.18f), 0.028f, 1.85f, 3.8f, 0.62f, 20.0f, 1f),
+            TrailSpec(Vec3(0.765f, NACELLE_HINGE_Y, -1.18f), 0.022f, 1.30f, 3.2f, 0.66f, 20.0f, 1f),
+            TrailSpec(Vec3(-0.765f, NACELLE_HINGE_Y, -1.18f), 0.022f, 1.30f, 3.2f, 0.66f, 20.0f, 1f),
             // Twin fiery aft saucer shoulder impulse thruster plumes (fixed to saucer!)
             TrailSpec(Vec3(0.328f, 0.228f, -0.348f), 0.048f, 1.10f, 0.88f, 2.15f, 14.0f, 2f),
             TrailSpec(Vec3(-0.328f, 0.228f, -0.348f), 0.048f, 1.10f, 0.88f, 2.15f, 14.0f, 2f)

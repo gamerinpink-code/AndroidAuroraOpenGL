@@ -535,8 +535,8 @@ object Presets {
             for (int i = 0; i < 2; i++) {
                 float r = uShockRings[i].x;
                 float amp = uShockRings[i].y;
-                if (amp > 0.002 && r > 0.0) {
-                    float w = max(uShockRings[i].z, 0.04);
+                float w = max(uShockRings[i].z, 0.04);
+                if (amp > 0.002 && r > 0.0 && abs(rad - r) < w * 3.5) {
                     float age = uShockRings[i].w;
                     float dist = rad - r;
                     float effW = (dist > 0.0) ? (w * 0.95) : (w * 1.45);
@@ -554,10 +554,10 @@ object Presets {
             }
             vec2 tangDir = vec2(-radialDir.y, radialDir.x);
 
-            // 7 high-velocity warp layers for intense speed & rich depth parallax
-            for (int layer = 0; layer < 7; layer++) {
+            // 5 high-velocity warp layers (same v13 speed, ~29% lower fullscreen GPU cost)
+            for (int layer = 0; layer < 5; layer++) {
                 float fl = float(layer);
-                float depth = fract(fl * 0.142857 + uFlowTime * 0.48);
+                float depth = fract(fl * 0.20 + uFlowTime * 0.48);
                 float zScale = mix(19.0, 1.05, depth);
                 float fade = smoothstep(0.0, 0.14, depth) * (1.0 - smoothstep(0.84, 1.0, depth));
 
@@ -566,13 +566,13 @@ object Presets {
                 vec2 gv = fract(starSpace) - 0.5;
                 float rnd = hash21(id + fl * 11.3);
 
-                if (rnd > 0.64) {
+                if (rnd > 0.58) {
                     vec2 offset = vec2(rnd - 0.5, fract(rnd * 27.3) - 0.5) * 0.66;
                     vec2 delta = gv - offset;
                     float along = dot(delta, radialDir);
                     float perp = dot(delta, tangDir);
 
-                    float streakLen = 0.026 + depth * (0.155 + bassC * 0.220 + beatC * 0.200) * min(rad, 2.0) * 1.62;
+                    float streakLen = 0.026 + depth * (0.145 + bassC * 0.160 + beatC * 0.140) * min(rad, 1.8) * 1.50;
                     float width = mix(0.013, 0.025, depth);
                     float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
                     float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
@@ -722,8 +722,14 @@ object Presets {
             vec3 fillDir = normalize(vec3(0.55, -0.32, -0.68));
             float keyDiff = max(dot(nW, keyDir), 0.0);
             float fillDiff = max(dot(nW, fillDir), 0.0) * 0.28;
-            float spec = pow(max(dot(reflect(-keyDir, nW), viewDir), 0.0), 36.0);
-            float fresnel = pow(clamp(1.0 - max(dot(nW, viewDir), 0.0), 0.0, 1.0), 3.2);
+            float sp = max(dot(reflect(-keyDir, nW), viewDir), 0.0);
+            float sp2 = sp * sp;
+            float sp4 = sp2 * sp2;
+            float sp8 = sp4 * sp4;
+            float sp16 = sp8 * sp8;
+            float spec = sp16 * sp16;
+            float fr = clamp(1.0 - max(dot(nW, viewDir), 0.0), 0.0, 1.0);
+            float fresnel = fr * fr * fr;
 
             // Dynamic nacelle plasma bounce moves accurately with the variable-geometry pylons!
             float nacDx = 0.43 * (cos(uNacelleAngle) - 1.0);
@@ -883,9 +889,9 @@ object Presets {
                 anchor.y += 0.43 * sin(uNacelleAngle);
             }
 
-            float stretch = (type < 0.5) ? (1.0 + uBass * 0.24 + uBeat * 0.16)
-                          : (type < 1.5) ? (1.0 + uBass * 0.18 + uBeat * 0.14)
-                          : (1.0 + uBass * 0.22 + uBeat * 0.18);
+            float stretch = (type < 0.5) ? (1.0 + uBass * 0.14 + uBeat * 0.10)
+                          : (type < 1.5) ? (1.0 + uBass * 0.10 + uBeat * 0.08)
+                          : (1.0 + uBass * 0.14 + uBeat * 0.10);
 
             float len = aStyle.x * stretch;
             vec2 bend = (type < 1.5) ? uTurnCurve : (uTurnCurve * 0.25);
@@ -903,7 +909,7 @@ object Presets {
             float sideLen = length(sideRaw);
             vec3 sideDir = (sideLen > 0.001) ? (sideRaw / sideLen) : vec3(1.0, 0.0, 0.0);
 
-            float width = baseWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.08 + uBeat * 0.07);
+            float width = baseWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.04 + uBeat * 0.03);
             vec3 worldPos = worldCenter + sideDir * (side * width);
 
             vS = s;
@@ -914,7 +920,7 @@ object Presets {
     """
 
     const val WARP_TRAIL_FRAGMENT_SHADER = """#version 300 es
-        precision highp float;
+        precision mediump float;
 
         in float vS;
         in float vSide;
@@ -922,9 +928,9 @@ object Presets {
 
         out vec4 fragColor;
 
-        uniform float uPhase;
-        uniform float uFlowTime;
-        uniform float uBass, uBeat;
+        uniform highp float uPhase;
+        uniform highp float uFlowTime;
+        uniform highp float uBass, uBeat;
         uniform vec3 uPalette[4];
 
         void main() {
@@ -937,17 +943,25 @@ object Presets {
 
             float worldS = s * len;
             float nozzleIn = smoothstep(0.0, 0.045, s);
-            float tailOut = exp(-worldS * fadeRate) * (1.0 - smoothstep(0.74, 1.0, s));
+            float tailFade = max(1.0 - smoothstep(0.74, 1.0, s), 0.0);
+            float tailOut = (1.0 / (1.0 + worldS * fadeRate * 0.92)) * tailFade;
 
-            float plasmaRipple = 0.78 + 0.22 * sin(worldS * 5.8 - uFlowTime * surgeSpeed);
-            float shockPulse = pow(max(0.5 + 0.5 * sin(worldS * 3.1 - uFlowTime * (surgeSpeed * 1.25)), 0.0), 6.0)
-                             * (0.30 + uBeat * 0.88);
+            highp float rippleArg = worldS * 5.8 - uFlowTime * surgeSpeed;
+            float plasmaRipple = 0.78 + 0.22 * sin(rippleArg);
+            highp float pulseArg = worldS * 3.1 - uFlowTime * (surgeSpeed * 1.25);
+            float sp = 0.5 + 0.5 * sin(pulseArg);
+            float sp2 = sp * sp;
+            float shockPulse = (sp2 * sp2 * sp2) * (0.30 + uBeat * 0.88);
 
-            float core = exp(-dist * dist * 16.0) * (plasmaRipple + shockPulse);
-            float halo = exp(-dist * 2.8) * (1.0 - smoothstep(0.82, 1.0, dist))
-                       * (0.45 + uBass * 0.26 + shockPulse * 0.44);
+            float coreBase = max(1.0 - dist * 1.65, 0.0);
+            float core2 = coreBase * coreBase;
+            float core = (core2 * core2) * (plasmaRipple + shockPulse);
 
-            vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * sin(uPhase * 1.5));
+            float haloBase = max(1.0 - dist * 1.12, 0.0);
+            float halo = (haloBase * haloBase) * (0.45 + uBass * 0.26 + shockPulse * 0.44);
+
+            highp float phaseArg = uPhase * 1.5;
+            vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * sin(phaseArg));
             vec3 coreCol;
             vec3 haloCol;
             float gain;

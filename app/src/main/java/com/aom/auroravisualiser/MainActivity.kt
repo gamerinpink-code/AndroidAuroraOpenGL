@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -56,7 +57,7 @@ class MainActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
     private var presetIdx = 0
     private var paletteIdx = 0
-    private var gainValue = 1.0f
+    private var gainValue = 0.6f
     private var slideshowEnabled = false
     private var longPressHandled = false
     private var lastInputWasTouch = false
@@ -83,7 +84,7 @@ class MainActivity : AppCompatActivity() {
     private val splashFadeMs = 650L
 
     // Gain steps cycled with short press of OK / Center button or Double Tap
-    private val gainSteps = floatArrayOf(0.6f, 0.9f, 1.2f, 1.5f, 1.8f, 2.2f)
+    private val gainSteps = floatArrayOf(0.2f, 0.3f, 0.4f, 0.6f, 0.8f, 1.0f, 1.3f, 1.6f)
     private val slideshowIntervalMs = 120_000L // 2 minutes
 
     private val nowPlayingListener: (TrackInfo) -> Unit = { track ->
@@ -128,13 +129,16 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         audioEngine = AudioEngine()
-        glView = AuroraGLSurfaceView(this, audioEngine)
+        glView = AuroraGLSurfaceView(this, audioEngine).apply {
+            // Warm up shaders with a single frame behind the splash, then stay idle until fade-out
+            renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        }
         setupTouchControls()
 
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
         paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
-        val savedGain = prefs.getFloat("audio_gain", 1.0f)
-        gainValue = savedGain.coerceIn(0.6f, 2.2f)
+        val savedGain = prefs.getFloat("audio_gain", 0.6f)
+        gainValue = savedGain.coerceIn(0.2f, 1.6f)
         if (savedGain != gainValue) {
             prefs.edit().putFloat("audio_gain", gainValue).apply()
         }
@@ -229,7 +233,7 @@ class MainActivity : AppCompatActivity() {
             ))
         }
 
-        // Animated OLED AoM Splash Screen (pure #000000 background + aurora ribbons + shimmer ring)
+        // Lightweight OLED AoM Splash Screen (pure #000000 background + ring + pre-baked glow)
         splashOverlay = SplashOverlayView(this).apply {
             alpha = 1f
             setProgressTarget(splashDurationMs / 1000f)
@@ -354,6 +358,11 @@ class MainActivity : AppCompatActivity() {
         splashDismissScheduled = false
         mainHandler.removeCallbacks(splashDismissRunnable)
 
+        // Wake continuous GL rendering right as the splash fades out, cached in a GPU layer
+        glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        glView.requestRender()
+        splashOverlay.pauseAnimation()
+
         val fadeDuration = if (quick) 280L else splashFadeMs
         splashOverlay.animate().cancel()
         splashOverlay.animate()
@@ -362,6 +371,7 @@ class MainActivity : AppCompatActivity() {
             .scaleY(if (quick) 1.02f else 1.045f)
             .setDuration(fadeDuration)
             .setInterpolator(DecelerateInterpolator())
+            .withLayer()
             .withEndAction { finishSplash() }
             .start()
     }
@@ -371,7 +381,9 @@ class MainActivity : AppCompatActivity() {
         splashDone = true
         splashDismissing = false
         splashDismissScheduled = false
+        glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         splashOverlay.stopAnimation()
+        splashOverlay.releaseResources()
         splashOverlay.visibility = View.GONE
         glView.requestFocus()
         applySelection(showBanner = true)
@@ -682,7 +694,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (!splashDone) {
+        if (splashDone) {
+            glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        } else {
             // Returning from the 2nd permission screen (Notification Access Settings):
             // keep the AoM splash logo brightly visible for ~1.25s before fading out!
             if (waitingForNotifSettings) {
@@ -750,6 +764,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (::splashOverlay.isInitialized) {
             splashOverlay.stopAnimation()
+            splashOverlay.releaseResources()
         }
         audioEngine.stop()
         super.onDestroy()
