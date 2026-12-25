@@ -1,9 +1,12 @@
 package com.aom.auroravisualiser
 
 import android.Manifest
+import android.app.UiModeManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -18,6 +21,7 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -42,6 +46,7 @@ import com.aom.auroravisualiser.media.NowPlayingListenerService
 import com.aom.auroravisualiser.media.TrackInfo
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
@@ -66,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private var slideshowEnabled = false
     private var longPressHandled = false
     private var lastInputWasTouch = false
+    private var hudAnimToken = 0
 
     // Bulletproof 2-stage splash & permission lifecycle state (Mic -> Notification Access -> 1.25s hold!)
     private var isActivityResumed = false
@@ -87,6 +93,8 @@ class MainActivity : AppCompatActivity() {
     private val splashDurationMs = 2650L
     private val splashPostPermHoldMs = 1250L
     private val splashFadeMs = 650L
+    private val hudHoldMs = 4000L
+    private val hudFadeMs = 500L
 
     // Gain steps cycled with short press of OK / Center button or Double Tap
     private val gainSteps = floatArrayOf(0.2f, 0.3f, 0.4f, 0.6f, 0.8f, 1.0f, 1.3f, 1.6f)
@@ -138,6 +146,7 @@ class MainActivity : AppCompatActivity() {
             // Warm up shaders with a single frame behind the splash, then stay idle until fade-out
             renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
         }
+        lastInputWasTouch = !isTelevisionDevice()
         setupTouchControls()
 
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
@@ -150,14 +159,16 @@ class MainActivity : AppCompatActivity() {
         slideshowEnabled = prefs.getBoolean("slideshow_enabled", false)
         audioEngine.gain = gainValue
 
-        // Transparent, borderless HUD label with crisp drop shadow
+        // Transparent, borderless HUD label with crisp drop shadow (hidden until splash ends)
         hudLabel = TextView(this).apply {
             setTextColor(Color.WHITE)
             background = null
             setShadowLayer(8f, 0f, 2f, Color.argb(230, 0, 0, 0))
-            setPadding(16, 12, 16, 12)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setLineSpacing(dp(2).toFloat(), 1.0f)
             textSize = 17f
             alpha = 0f
+            visibility = View.GONE
         }
 
         // Transparent, borderless centered "NO AUDIO DETECTED" banner
@@ -242,6 +253,14 @@ class MainActivity : AppCompatActivity() {
         splashOverlay = SplashOverlayView(this).apply {
             alpha = 1f
             setProgressTarget(splashDurationMs / 1000f)
+            setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+                    event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
+                ) {
+                    lastInputWasTouch = true
+                }
+                false
+            }
             setOnClickListener {
                 if (!permissionDialogActive && !waitingForNotifSettings && splashActiveElapsedMs >= 500L) {
                     dismissSplash(quick = true)
@@ -272,7 +291,9 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.START
             ).apply {
-                setMargins(48, 0, 0, 44)
+                val hMargin = dp(24)
+                val bMargin = dp(22)
+                setMargins(hMargin, 0, hMargin, bMargin)
             })
             addView(splashOverlay, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -303,6 +324,18 @@ class MainActivity : AppCompatActivity() {
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).roundToInt()
+    }
+
+    private fun isTelevisionDevice(): Boolean {
+        val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+        val hasLeanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        val hasNoTouch = !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        return isTvMode || hasLeanback || hasNoTouch
     }
 
     private fun hasRecordAudioPermission(): Boolean {
@@ -617,6 +650,7 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_SPACE -> {
+                    lastInputWasTouch = false
                     if (!permissionDialogActive && !waitingForNotifSettings && splashActiveElapsedMs >= 500L) {
                         dismissSplash(quick = true)
                     }
@@ -625,7 +659,10 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN -> true
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    lastInputWasTouch = false
+                    true
+                }
                 else -> super.onKeyDown(keyCode, event)
             }
         }
@@ -699,7 +736,7 @@ class MainActivity : AppCompatActivity() {
         glView.renderer.activePaletteIndex = paletteIdx
         prefs.edit().putInt("last_preset", presetIdx).apply()
 
-        if (showBanner && ::hudLabel.isInitialized) {
+        if (showBanner && splashDone && ::hudLabel.isInitialized) {
             val pName = Presets.ALL[presetIdx].name
             val cName = Presets.PALETTES[paletteIdx].name
             val gainStr = String.format(Locale.US, "%.1fx", gainValue)
@@ -712,9 +749,20 @@ class MainActivity : AppCompatActivity() {
 
             hudLabel.text =
                 "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  \u2022  $slideStr  (${audioEngine.statusText})\n$controlsHint"
+            val token = ++hudAnimToken
             hudLabel.animate().cancel()
+            hudLabel.visibility = View.VISIBLE
             hudLabel.alpha = 1f
-            hudLabel.animate().alpha(0f).setStartDelay(3000).setDuration(500).start()
+            hudLabel.animate()
+                .alpha(0f)
+                .setStartDelay(hudHoldMs)
+                .setDuration(hudFadeMs)
+                .withEndAction {
+                    if (hudAnimToken == token) {
+                        hudLabel.visibility = View.GONE
+                    }
+                }
+                .start()
         }
     }
 

@@ -140,7 +140,6 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var beaconShipTypeLoc = -1
     private var pendingShipIndex: Int? = null
     private var warpPhase = 0f // 0 = idle, >0 = warping out (0..1), <0 = warping in (-1..0)
-    private var warpAnimTime = 0f
     private var warpStreakBoost = 0f
 
     fun requestShipChange(index: Int) {
@@ -718,8 +717,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val nacCos = cos(nacelleAngleRad)
         val nacSin = sin(nacelleAngleRad)
         val sinPhase15 = sin(shipPhase * 1.5f)
-        val effectiveBeat = (beat + warpStreakBoost * 0.35f).coerceAtMost(2.5f)
         val effectiveBass = (bass + warpStreakBoost * 0.25f).coerceAtMost(2.5f)
+        val effectiveBeat = (beat + warpStreakBoost * 0.35f).coerceAtMost(2.5f)
 
         // Pass A: Opaque 3D Starship hull (depth write + backface culling!)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
