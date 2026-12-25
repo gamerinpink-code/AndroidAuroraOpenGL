@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     private var longPressHandled = false
     private var lastInputWasTouch = false
     private var hudAnimToken = 0
+    private var postSplashHudPending = false
 
     // Bulletproof 2-stage splash & permission lifecycle state (Mic -> Notification Access -> 1.25s hold!)
     private var isActivityResumed = false
@@ -107,6 +108,25 @@ class MainActivity : AppCompatActivity() {
     private val splashDismissRunnable = Runnable {
         splashDismissScheduled = false
         dismissSplash(quick = false)
+    }
+
+    private val splashFinishFallbackRunnable = Runnable {
+        finishSplash()
+    }
+
+    private val hudHideRunnable = Runnable {
+        val token = hudAnimToken
+        if (!::hudLabel.isInitialized || hudLabel.visibility != View.VISIBLE) return@Runnable
+        hudLabel.animate().cancel()
+        hudLabel.animate()
+            .alpha(0f)
+            .setDuration(hudFadeMs)
+            .withEndAction {
+                if (hudAnimToken == token) {
+                    hudLabel.visibility = View.INVISIBLE
+                }
+            }
+            .start()
     }
 
     private val notifPromptRunnable = Runnable {
@@ -167,8 +187,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setLineSpacing(dp(2).toFloat(), 1.0f)
             textSize = 17f
+            isClickable = false
+            isFocusable = false
+            isFocusableInTouchMode = false
             alpha = 0f
-            visibility = View.GONE
+            visibility = View.INVISIBLE
         }
 
         // Transparent, borderless centered "NO AUDIO DETECTED" banner
@@ -291,8 +314,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.START
             ).apply {
-                val hMargin = dp(24)
-                val bMargin = dp(22)
+                val hMargin = dp(28)
+                val bMargin = dp(28)
                 setMargins(hMargin, 0, hMargin, bMargin)
             })
             addView(splashOverlay, FrameLayout.LayoutParams(
@@ -420,6 +443,9 @@ class MainActivity : AppCompatActivity() {
         splashOverlay.pauseAnimation()
 
         val fadeDuration = if (quick) 280L else splashFadeMs
+        mainHandler.removeCallbacks(splashFinishFallbackRunnable)
+        mainHandler.postDelayed(splashFinishFallbackRunnable, fadeDuration + 150L)
+
         splashOverlay.animate().cancel()
         splashOverlay.animate()
             .alpha(0f)
@@ -437,11 +463,22 @@ class MainActivity : AppCompatActivity() {
         splashDone = true
         splashDismissing = false
         splashDismissScheduled = false
+        postSplashHudPending = true
+        mainHandler.removeCallbacks(splashFinishFallbackRunnable)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        splashOverlay.animate().cancel()
         splashOverlay.stopAnimation()
         splashOverlay.releaseResources()
+        splashOverlay.alpha = 0f
         splashOverlay.visibility = View.GONE
+        hudLabel.bringToFront()
         glView.requestFocus()
+        mainHandler.post { showPendingPostSplashHud() }
+    }
+
+    private fun showPendingPostSplashHud() {
+        if (!splashDone || !postSplashHudPending || !isActivityResumed || isFinishing || isDestroyed) return
+        postSplashHudPending = false
         applySelection(showBanner = true)
     }
 
@@ -749,20 +786,15 @@ class MainActivity : AppCompatActivity() {
 
             hudLabel.text =
                 "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  \u2022  $slideStr  (${audioEngine.statusText})\n$controlsHint"
-            val token = ++hudAnimToken
+            ++hudAnimToken
+            mainHandler.removeCallbacks(hudHideRunnable)
             hudLabel.animate().cancel()
+            hudLabel.bringToFront()
             hudLabel.visibility = View.VISIBLE
             hudLabel.alpha = 1f
-            hudLabel.animate()
-                .alpha(0f)
-                .setStartDelay(hudHoldMs)
-                .setDuration(hudFadeMs)
-                .withEndAction {
-                    if (hudAnimToken == token) {
-                        hudLabel.visibility = View.GONE
-                    }
-                }
-                .start()
+            hudLabel.requestLayout()
+            hudLabel.invalidate()
+            mainHandler.postDelayed(hudHideRunnable, hudHoldMs)
         }
     }
 
@@ -781,6 +813,9 @@ class MainActivity : AppCompatActivity() {
 
         if (splashDone) {
             glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            if (postSplashHudPending) {
+                mainHandler.post { showPendingPostSplashHud() }
+            }
         } else {
             // Returning from the 2nd permission screen (Notification Access Settings):
             // keep the AoM splash logo brightly visible for ~1.25s before fading out!
@@ -821,9 +856,17 @@ class MainActivity : AppCompatActivity() {
         isActivityResumed = false
 
         mainHandler.removeCallbacks(splashDismissRunnable)
+        mainHandler.removeCallbacks(splashFinishFallbackRunnable)
+        mainHandler.removeCallbacks(hudHideRunnable)
         splashDismissScheduled = false
         mainHandler.removeCallbacks(slideshowRunnable)
         mainHandler.removeCallbacks(notifPromptRunnable)
+        if (::hudLabel.isInitialized) {
+            ++hudAnimToken
+            hudLabel.animate().cancel()
+            hudLabel.alpha = 0f
+            hudLabel.visibility = View.INVISIBLE
+        }
         if (!notifSettingsLaunched) {
             notifSettingsLaunchScheduled = false
         }
