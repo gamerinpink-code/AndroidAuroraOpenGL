@@ -212,12 +212,12 @@ class SplashOverlayView @JvmOverloads constructor(
      * Jumps immediately to the fully illuminated hero frame so the screen behind
      * the first-run system permission dialog looks sleek and finished instead of black.
      */
-    fun showWaitingHeroFrame() {
+    fun showWaitingHeroFrame(progress: Float = 0.35f) {
         waitingForPermission = true
         if (animTimeSec < HERO_FRAME_SEC) {
             animTimeSec = HERO_FRAME_SEC
         }
-        progressFraction = 0.35f
+        progressFraction = progress.coerceIn(0f, 0.95f)
         invalidate()
     }
 

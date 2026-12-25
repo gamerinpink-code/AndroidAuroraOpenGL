@@ -8,8 +8,12 @@ import java.nio.ShortBuffer
 import kotlin.math.*
 
 /**
- * Procedural OpenGL ES 3.0 3D Starfleet-inspired starship mesh + additive warp trail ribbons
- * + depth-occluded navigation beacons and nacelle exhaust flares.
+ * Procedural OpenGL ES 3.0 3D Intrepid-class (USS Voyager-inspired) starship mesh
+ * + additive curved warp trail ribbons + depth-occluded navigation beacons and exhaust flares.
+ *
+ * Rest pose keeps the variable-geometry pylons horizontal (0 deg); STARSHIP_VERTEX_SHADER,
+ * WARP_TRAIL_VERTEX_SHADER, and BEACON_VERTEX_SHADER pivot the pylons upward around hinge
+ * H = (+/-0.23, -0.02) and rigidly translate the compact nacelles along the exact hinge arc.
  *
  * Coordinate convention (right-handed, matching chase camera):
  *   +Z = forward (bow), +Y = up (dorsal), +X = port (left from rear chase camera).
@@ -17,6 +21,11 @@ import kotlin.math.*
 class StarshipMesh {
 
     companion object {
+        // Shared variable-geometry nacelle hinge constants (mirrored identically in Presets.kt shaders)
+        const val NACELLE_HINGE_X = 0.23f
+        const val NACELLE_HINGE_Y = -0.02f
+        const val NACELLE_ATTACH_X = 0.66f
+
         // Hull vertex layout: pos(3) + normal(3) + partId(1) = 7 floats (28 bytes)
         private const val HULL_FLOATS = 7
         private const val HULL_STRIDE = HULL_FLOATS * 4
@@ -24,7 +33,7 @@ class StarshipMesh {
         // Warp trail ribbon layout: anchor(3) + params(4) + style(4) = 11 floats (44 bytes)
         private const val TRAIL_FLOATS = 11
         private const val TRAIL_STRIDE = TRAIL_FLOATS * 4
-        private const val TRAIL_SEGMENTS = 14
+        private const val TRAIL_SEGMENTS = 18
 
         // Beacon/flare quad layout: center(3) + corner(2) + meta(2) = 7 floats (28 bytes)
         private const val BEACON_FLOATS = 7
@@ -115,8 +124,8 @@ class StarshipMesh {
     }
 
     private fun buildHullBuffers() {
-        val verts = ArrayList<Float>(4500 * HULL_FLOATS)
-        val inds = ArrayList<Short>(7500 * 3)
+        val verts = ArrayList<Float>(5400 * HULL_FLOATS)
+        val inds = ArrayList<Short>(9400 * 3)
 
         fun addVert(p: Vec3, n: Vec3, partId: Float): Int {
             val len = sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
@@ -287,86 +296,137 @@ class StarshipMesh {
             }
         }
 
-        val twoPi = PI.toFloat() * 2f
+        val pi = PI.toFloat()
+        val twoPi = pi * 2f
 
-        // 0. Primary elongated oval saucer hull
-        addEllipsoid(0f, 0.22f, 0.58f, 0.78f, 0.114f, 0.96f, 48, 18, 0f, yPow = 0.86f)
+        // 0. Primary elongated Intrepid-class arrowhead/teardrop saucer (z = -0.24 .. +1.64)
+        // Mirrors saucerHalfW(z) inside STARSHIP_FRAGMENT_SHADER so windows & phasers hug the exact rim.
+        val saucerSteps = 30
+        val saucerSeg = 44
+        val saucerRings = List(saucerSteps) { k ->
+            val u = k.toFloat() / (saucerSteps - 1)
+            val z = -0.24f + u * 1.88f
+            val hw = if (u < 0.34f) {
+                val s = u / 0.34f
+                (0.25f + 0.44f * sin(s * pi * 0.5f).pow(0.72f)).coerceAtLeast(0.025f)
+            } else {
+                val s = (u - 0.34f) / 0.66f
+                (0.69f * max(0f, 1f - s.pow(1.92f)).pow(0.50f)).coerceAtLeast(0.025f)
+            }
+            val thEnv = max(0f, sin(u.coerceIn(0f, 1f).pow(0.78f) * pi))
+            val hTop = 0.014f + 0.095f * thEnv.pow(0.72f)
+            val hBot = 0.012f + 0.072f * thEnv.pow(0.74f)
+            val cy = 0.228f - 0.020f * (1f - u) * (1f - u) + 0.012f * sin(u * pi)
+            List(saucerSeg) { j ->
+                val (sx, sy0) = superellipse((j.toFloat() / saucerSeg) * twoPi, hw, 1f, 2.30f)
+                val y = cy + if (sy0 >= 0f) sy0 * hTop else sy0 * hBot
+                Vec3(sx, y, z)
+            }
+        }
+        addLoft(saucerRings, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 0f)
 
-        // 1. Dorsal superstructure deck + bridge crown dome
-        addEllipsoid(0f, 0.295f, 0.44f, 0.30f, 0.072f, 0.44f, 28, 12, 1f, yPow = 0.90f)
-        addEllipsoid(0f, 0.358f, 0.48f, 0.098f, 0.036f, 0.118f, 20, 10, 1f, yPow = 0.92f)
+        // 1. Sleek elongated teardrop dorsal command deck + forward bridge crown dome
+        val deckSteps = 18
+        val deckSeg = 24
+        val deckRings = List(deckSteps) { k ->
+            val u = k.toFloat() / (deckSteps - 1)
+            val z = -0.32f + u * 1.18f
+            val tEnv = max(0f, sin(u * pi))
+            val hw = 0.068f + 0.215f * tEnv.pow(0.72f) * (1f - 0.16f * u)
+            val hh = 0.020f + 0.048f * tEnv.pow(0.65f)
+            val cy = 0.292f - 0.026f * (1f - u).pow(1.6f) + 0.015f * sin(u * pi)
+            List(deckSeg) { j ->
+                val (sx, sy0) = superellipse((j.toFloat() / deckSeg) * twoPi, hw, hh, 2.6f)
+                val sy = if (sy0 >= 0f) sy0 else sy0 * 0.65f
+                Vec3(sx, cy + sy, z)
+            }
+        }
+        addLoft(deckRings, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 1f)
+        addEllipsoid(0f, 0.348f, 0.44f, 0.095f, 0.036f, 0.155f, 20, 10, 1f, yPow = 0.90f)
 
-        // 2. Twin aft impulse thruster pods flanking saucer stern
+        // 2. Twin aft saucer-shoulder impulse engine housings (gunmetal pods; glowing rear slit only)
         val impulseSlices = listOf(
-            floatArrayOf(-0.345f, 0.118f, 0.030f, 0.205f, 0.255f),
-            floatArrayOf(-0.320f, 0.128f, 0.036f, 0.205f, 0.255f),
-            floatArrayOf(-0.080f, 0.145f, 0.044f, 0.195f, 0.252f)
+            floatArrayOf(-0.345f, 0.118f, 0.030f, 0.328f, 0.228f),
+            floatArrayOf(-0.220f, 0.132f, 0.036f, 0.345f, 0.236f),
+            floatArrayOf(-0.080f, 0.112f, 0.028f, 0.352f, 0.230f)
         )
         for (mirror in listOf(false, true)) {
             val rings = impulseSlices.map { s ->
                 List(16) { j ->
-                    val (px, py) = superellipse((j / 16f) * twoPi, s[1], s[2], 3.2f)
+                    val (px, py) = superellipse((j / 16f) * twoPi, s[1], s[2], 3.6f)
                     Vec3(s[3] + px, s[4] + py, s[0])
                 }
             }
             addLoft(rings, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 2f, mirrorX = mirror)
         }
 
-        // 3. Swept aerodynamic dorsal neck (swapped superellipse axes for CCW outward winding around +Y)
-        val neckRings = List(10) { k ->
-            val t = k / 9f
-            val y = -0.15f + t * 0.40f
-            val zc = -0.13f + t * 0.30f
-            val waist = 1f - 0.16f * sin(t * PI.toFloat())
-            val hx = 0.095f * waist
-            val hz = (0.31f - t * 0.06f) * (0.94f + 0.06f * sin(t * PI.toFloat()))
-            List(16) { j ->
-                val (sz, sx) = superellipse((j / 16f) * twoPi, hz, hx, 2.8f)
-                Vec3(sx, y, zc + sz)
+        // 3. Neckless continuous blended dorsal spine (fuses saucer directly to secondary engineering hull)
+        val spineSteps = 16
+        val spineRings = List(spineSteps) { k ->
+            val u = k.toFloat() / (spineSteps - 1)
+            val z = -0.82f + u * 1.30f
+            val hw = 0.090f + 0.185f * sin((u * 0.90f + 0.10f).coerceAtMost(1f) * pi * 0.72f).pow(0.78f)
+            val yTop = 0.082f + 0.195f * u.pow(0.70f)
+            val yBot = -0.095f + 0.045f * u.pow(0.85f)
+            val cy = 0.5f * (yTop + yBot)
+            val hh = max(0.042f, 0.5f * (yTop - yBot))
+            List(22) { j ->
+                val (sx, sy) = superellipse((j / 22f) * twoPi, hw, hh, 2.5f)
+                Vec3(sx, cy + sy, z)
             }
         }
-        addLoft(neckRings, Vec3(0f, -1f, 0f), Vec3(0f, 1f, 0f), 3f)
+        addLoft(spineRings, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 3f)
 
-        // 4. Secondary engineering hull (sleek tapered fuselage, bow cap at z = +0.42)
-        val engCount = 22
-        val engRings = List(engCount) { k ->
-            val t = k.toFloat() / (engCount - 1)
-            val z = -0.92f + t * 1.34f
-            var rx = 0.042f + 0.195f * sin(t * PI.toFloat() * 0.88f).pow(0.72f)
-            var ry = 0.038f + 0.132f * sin(t * PI.toFloat() * 0.88f).pow(0.75f)
-            if (t > 0.78f) {
-                val u = (t - 0.78f) / 0.22f
-                rx *= (1f - 0.10f * u)
-                ry *= (1f - 0.08f * u)
+        // 4. Secondary engineering hull (wide teardrop front tapering up to beveled shuttlebay fantail)
+        val engSteps = 24
+        val engRings = List(engSteps) { k ->
+            val u = k.toFloat() / (engSteps - 1)
+            val z = -1.08f + u * 1.56f
+            val rx = if (u < 0.70f) {
+                val s = u / 0.70f
+                0.130f + 0.185f * s.pow(0.62f)
+            } else {
+                val s = (u - 0.70f) / 0.30f
+                0.315f * (1f - 0.32f * s.pow(1.35f))
             }
-            val cy = -0.20f + t * 0.025f
+            var yBot = -0.015f - 0.195f * sin((u * 1.03f).coerceAtMost(1f) * pi * 0.76f).pow(0.70f)
+            if (u > 0.78f) {
+                yBot += 0.024f * ((u - 0.78f) / 0.22f)
+            }
+            val yTop = 0.085f + 0.055f * u.pow(0.55f)
+            val cy = 0.5f * (yTop + yBot)
+            val hh = max(0.036f, 0.5f * (yTop - yBot))
             List(28) { j ->
-                val (sx, sy0) = superellipse((j / 28f) * twoPi, rx, ry, 2.2f)
-                val sy = if (sy0 > 0f) sy0 * 0.90f else sy0
-                Vec3(sx, cy + sy, z)
+                val (sx0, sy0) = superellipse((j / 28f) * twoPi, rx, hh, 2.65f)
+                val sx = if (sy0 < 0f) sx0 * (1f - 0.15f * (-sy0 / hh)) else sx0
+                Vec3(sx, cy + sy0, z)
             }
         }
         addLoft(engRings, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 4f)
 
-        // 5. Forward glowing deflector dish seated cleanly proud of engineering hull front cap (z = 0.424..0.448)
+        // 5. Recessed elliptical glowing blue main deflector dish + outer bronze housing collar
         val defCx = 0f
-        val defCy = -0.175f
-        val defBaseZ = 0.424f
-        val defRx = 0.140f
-        val defRy = 0.095f
-        val defRingsN = 5
-        val defSeg = 24
-        val defCenter = addVert(Vec3(defCx, defCy, defBaseZ + 0.024f), Vec3(0f, 0f, 1f), 5f)
+        val defCy = -0.050f
+        val defBaseZ = 0.486f
+        val defRx = 0.172f
+        val defRy = 0.102f
+        val defRingsN = 6
+        val defSeg = 28
+        val defCenter = addVert(Vec3(defCx, defCy, defBaseZ + 0.016f), Vec3(0f, 0f, 1f), 5f)
         val defGrid = Array(defRingsN) { rIdx ->
             val rf = (rIdx + 1f) / defRingsN
-            val zDish = defBaseZ + 0.024f * (1f - rf * rf)
+            val zDish = defBaseZ + if (rf < 0.85f) {
+                0.024f * (rf - 0.55f) * (rf - 0.55f)
+            } else {
+                0.020f * (1f - (rf - 0.85f) * 2.5f)
+            }
             IntArray(defSeg) { j ->
                 val a = (j.toFloat() / defSeg) * twoPi
                 val ca = cos(a)
                 val sa = sin(a)
                 addVert(
                     Vec3(defCx + ca * defRx * rf, defCy + sa * defRy * rf, zDish),
-                    Vec3(ca * rf * 0.35f, sa * rf * 0.35f, 1f),
+                    Vec3(ca * rf * 0.25f, sa * rf * 0.25f, 1f),
                     5f
                 )
             }
@@ -382,9 +442,9 @@ class StarshipMesh {
             }
         }
 
-        // 6. Twin swept nacelle pylons (airfoil superellipse struts flush from hull to nacelles)
-        val pRoot = Vec3(0.12f, -0.15f, -0.32f)
-        val pTip = Vec3(0.72f, 0.24f, -0.78f)
+        // 6. Twin stubby swept variable-geometry nacelle pylons (rest pose 0 deg; pivoted in vertex shader)
+        val pRoot = Vec3(0.14f, NACELLE_HINGE_Y, -0.54f)
+        val pTip = Vec3(NACELLE_ATTACH_X, NACELLE_HINGE_Y, -0.78f)
         val ax = norm(sub(pTip, pRoot))
         val ay = norm(cross(Vec3(0f, 0f, 1f), ax))
         val az = norm(cross(ax, ay))
@@ -392,46 +452,52 @@ class StarshipMesh {
             val rings = List(8) { k ->
                 val t = k / 7f
                 val center = add(mul(pRoot, 1f - t), mul(pTip, t))
-                val chord = 0.195f * (1f - t) + 0.132f * t
-                val thick = 0.025f * (1f - t) + 0.020f * t
-                List(14) { j ->
-                    val (syL, szL) = superellipse((j / 14f) * twoPi, thick, chord, 2.6f)
+                val chord = 0.215f * (1f - t) + 0.145f * t
+                val thick = 0.032f * (1f - t) + 0.023f * t
+                List(16) { j ->
+                    val (syL, szL) = superellipse((j / 16f) * twoPi, thick, chord, 2.8f)
                     add(add(center, mul(ay, syL)), mul(az, szL))
                 }
             }
             addLoft(rings, mul(ax, -1f), ax, 6f, mirrorX = mirror)
         }
 
-        // 7. Twin beveled warp nacelles
+        // 7. Twin compact beveled Intrepid-class warp nacelles (z = -1.36 .. -0.42, clear aft of saucer!)
         for (mirror in listOf(false, true)) {
             val rings = List(16) { k ->
                 val t = k / 15f
-                val z = -1.42f + t * 1.34f
-                var taper = 0.74f + 0.26f * t.pow(0.55f)
-                if (t < 0.06f) taper *= (0.90f + 0.10f * (t / 0.06f))
-                val rx = 0.078f * taper
-                val ry = 0.090f * taper
+                val z = -1.36f + t * 0.94f
+                var taperX = 0.70f + 0.30f * t.pow(0.50f)
+                var taperY = 0.66f + 0.34f * t.pow(0.56f)
+                if (t < 0.09f) {
+                    val u = t / 0.09f
+                    taperX *= 0.85f + 0.15f * u
+                    taperY *= 0.82f + 0.18f * u
+                }
+                val rx = 0.092f * taperX
+                val ry = 0.072f * taperY
                 List(24) { j ->
-                    val (sx, sy) = superellipse((j / 24f) * twoPi, rx, ry, 3.4f)
-                    Vec3(0.72f + sx, 0.24f + sy, z)
+                    val (sx0, sy) = superellipse((j / 24f) * twoPi, rx, ry, 4.0f)
+                    val sx = if (sy > 0f) sx0 * 0.86f else sx0
+                    Vec3(0.68f + sx, NACELLE_HINGE_Y + sy, z)
                 }
             }
             addLoft(rings, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 7f, mirrorX = mirror)
         }
 
-        // 8. Twin front Bussard collector domes
+        // 8. Twin compact front Bussard collector domes
         for (sxSign in listOf(1f, -1f)) {
-            addEllipsoid(0.72f * sxSign, 0.24f, -0.09f, 0.075f, 0.087f, 0.155f, 18, 10, 8f)
+            addEllipsoid(0.68f * sxSign, NACELLE_HINGE_Y, -0.43f, 0.086f, 0.068f, 0.125f, 18, 10, 8f)
         }
 
-        // 9. Twin rear warp plasma exhaust nozzles (8 mm clear of aft cap to avoid z-fighting)
+        // 9. Twin aft warp plasma exhaust vents (8 mm clear of aft cap at z = -1.36)
         for (sxSign in listOf(1f, -1f)) {
-            val cx = 0.72f * sxSign
-            val cy = 0.24f
-            val cz = -1.428f
+            val cx = 0.68f * sxSign
+            val cy = NACELLE_HINGE_Y
+            val cz = -1.368f
             val ci = addVert(Vec3(cx, cy, cz - 0.006f), Vec3(0f, 0f, -1f), 9f)
             val rv = IntArray(20) { j ->
-                val (sx, sy) = superellipse((j / 20f) * twoPi, 0.048f, 0.056f, 3.0f)
+                val (sx, sy) = superellipse((j / 20f) * twoPi, 0.056f, 0.040f, 3.2f)
                 addVert(Vec3(cx + sx, cy + sy, cz), Vec3(0f, 0f, -1f), 9f)
             }
             for (j in 0 until 20) {
@@ -473,15 +539,15 @@ class StarshipMesh {
         )
 
         val specs = listOf(
-            // Twin main warp nacelle plasma ribbons (tighter wake length for pulled-back chase view)
-            TrailSpec(Vec3(0.72f, 0.24f, -1.428f), 0.068f, 2.15f, 4.0f, 0.56f, 18.0f, 0f),
-            TrailSpec(Vec3(-0.72f, 0.24f, -1.428f), 0.068f, 2.15f, 4.0f, 0.56f, 18.0f, 0f),
+            // Twin main warp nacelle plasma ribbons (shifted rigidly with nacelles via uNacelleAngle)
+            TrailSpec(Vec3(0.68f, NACELLE_HINGE_Y, -1.368f), 0.068f, 2.25f, 4.6f, 0.50f, 14.0f, 0f),
+            TrailSpec(Vec3(-0.68f, NACELLE_HINGE_Y, -1.368f), 0.068f, 2.25f, 4.6f, 0.50f, 14.0f, 0f),
             // Twin razor-thin outer slipstream wisps
-            TrailSpec(Vec3(0.80f, 0.24f, -1.24f), 0.028f, 1.75f, 3.4f, 0.68f, 25.0f, 1f),
-            TrailSpec(Vec3(-0.80f, 0.24f, -1.24f), 0.028f, 1.75f, 3.4f, 0.68f, 25.0f, 1f),
-            // Twin fiery aft saucer impulse thruster plumes
-            TrailSpec(Vec3(0.205f, 0.255f, -0.348f), 0.052f, 1.05f, 0.92f, 2.10f, 16.0f, 2f),
-            TrailSpec(Vec3(-0.205f, 0.255f, -0.348f), 0.052f, 1.05f, 0.92f, 2.10f, 16.0f, 2f)
+            TrailSpec(Vec3(0.765f, NACELLE_HINGE_Y, -1.18f), 0.028f, 1.85f, 3.8f, 0.62f, 20.0f, 1f),
+            TrailSpec(Vec3(-0.765f, NACELLE_HINGE_Y, -1.18f), 0.028f, 1.85f, 3.8f, 0.62f, 20.0f, 1f),
+            // Twin fiery aft saucer shoulder impulse thruster plumes (fixed to saucer!)
+            TrailSpec(Vec3(0.328f, 0.228f, -0.348f), 0.048f, 1.10f, 0.88f, 2.15f, 14.0f, 2f),
+            TrailSpec(Vec3(-0.328f, 0.228f, -0.348f), 0.048f, 1.10f, 0.88f, 2.15f, 14.0f, 2f)
         )
 
         val verts = ArrayList<Float>(specs.size * (TRAIL_SEGMENTS + 1) * 2 * TRAIL_FLOATS)
@@ -531,12 +597,12 @@ class StarshipMesh {
     private fun buildBeaconBuffers() {
         // (center, size, beaconType: 0=red port nav, 1=green stbd nav, 2=white strobe, 3=nozzle flare)
         val specs = listOf(
-            Triple(Vec3(0.778f, 0.225f, 0.56f), 0.115f, 0f),
-            Triple(Vec3(-0.778f, 0.225f, 0.56f), 0.115f, 1f),
-            Triple(Vec3(0f, 0.408f, 0.48f), 0.11f, 2f),
-            Triple(Vec3(0f, -0.175f, -0.935f), 0.105f, 2f),
-            Triple(Vec3(0.72f, 0.24f, -1.435f), 0.18f, 3f),
-            Triple(Vec3(-0.72f, 0.24f, -1.435f), 0.18f, 3f)
+            Triple(Vec3(0.688f, 0.228f, 0.40f), 0.110f, 0f),
+            Triple(Vec3(-0.688f, 0.228f, 0.40f), 0.110f, 1f),
+            Triple(Vec3(0f, 0.390f, 0.44f), 0.105f, 2f),
+            Triple(Vec3(0f, -0.205f, -0.18f), 0.105f, 2f),
+            Triple(Vec3(0.68f, NACELLE_HINGE_Y, -1.375f), 0.185f, 3f),
+            Triple(Vec3(-0.68f, NACELLE_HINGE_Y, -1.375f), 0.185f, 3f)
         )
 
         val corners = arrayOf(

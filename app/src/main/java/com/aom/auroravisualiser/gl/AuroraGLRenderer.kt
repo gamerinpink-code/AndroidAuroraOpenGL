@@ -38,10 +38,12 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
 
-    // Reusable 3D camera matrices (zero per-frame heap allocations!)
+    // Reusable 3D camera & ship model matrices (zero per-frame heap allocations!)
     private val viewMatrix = FloatArray(16)
     private val projMatrix = FloatArray(16)
     private val viewProjMatrix = FloatArray(16)
+    private val shipModelMatrix = FloatArray(16)
+    private val headRotMatrix = FloatArray(16)
 
     private class FireflyParticle(
         var x: Float = 0f,
@@ -107,13 +109,16 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var trailSampleAccum = 0f
     private var smoothedTempoEnergy = 0.25f
 
-    // Calm, damped dynamics dedicated to Stardust Warp (cruise speed + gentle inertia)
+    // Dynamic, high-speed flight state dedicated to Stardust Warp (Voyager helm + variable nacelles)
     private var shipPhase = 0f
     private var shipFlowTime = 0f
     private var shipBass = 0f
     private var shipMid = 0f
     private var shipHigh = 0f
     private var shipBeat = 0f
+    private var nacelleAngleRad = 0.46f // ~26 deg baseline Intrepid warp angle
+    private var turnCurveX = 0f
+    private var turnCurveY = 0f
 
     // Discrete beat-synced subspace shockwave rings for Stardust Warp (zero per-frame allocs)
     private val shockRingAge = FloatArray(MAX_SHOCK_RINGS) { 99f }
@@ -217,14 +222,18 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         shipHigh += (high - shipHigh) * if (high > shipHigh) shipAttack else shipDecay
         shipBeat += (beat - shipBeat) * if (beat > shipBeat) (dt * 4.5f).coerceIn(0f, 1f) else (dt * 2.1f).coerceIn(0f, 1f)
 
-        shipPhase += dt * (0.42f + (shipBass * 0.25f + shipMid * 0.15f + shipBeat * 0.18f).coerceAtMost(0.42f))
+        shipPhase += dt * (0.85f + (shipBass * 0.42f + shipMid * 0.24f + shipBeat * 0.30f).coerceAtMost(0.75f))
         if (shipPhase > 6283.185f) {
             shipPhase -= 6283.185f
         }
-        shipFlowTime += dt * (0.34f + (shipBass * 0.34f + shipBeat * 0.28f + shipMid * 0.14f).coerceAtMost(0.48f))
+        // ~3x faster exhilarating warp speed at cruise, surging hard on bass & beat drops!
+        shipFlowTime += dt * (0.98f + (shipBass * 0.88f + shipBeat * 0.92f + shipMid * 0.35f).coerceAtMost(1.58f))
         if (shipFlowTime > 6283.185f) {
             shipFlowTime -= 6283.185f
         }
+        // Variable-geometry pylons smoothly sweep higher (~24 deg cruise -> ~39 deg full warp boost!)
+        val targetNacAngle = (0.42f + shipBass * 0.14f + shipBeat * 0.14f + shipMid * 0.05f).coerceIn(0.40f, 0.68f)
+        nacelleAngleRad += (targetNacAngle - nacelleAngleRad) * (dt * 3.2f).coerceIn(0f, 1f)
 
         val presetIdx = activePresetIndex.coerceIn(0, programs.lastIndex)
         val program = programs[presetIdx]
@@ -289,21 +298,79 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         var rightX = 1f; var rightY = 0f; var rightZ = 0f
         var upX = 0f; var upY = 1f; var upZ = 0f
         var fwdX = 0f; var fwdY = 0f; var fwdZ = 1f
-        var fovScale = 1.64f
+        var warpRightX = 1f; var warpRightY = 0f; var warpRightZ = 0f
+        var warpUpX = 0f; var warpUpY = 1f; var warpUpZ = 0f
+        var warpFwdX = 0f; var warpFwdY = 0f; var warpFwdZ = 1f
+        var fovScale = 1.54f
 
         if (isStardust) {
-            val camT = shipPhase * 0.19f
-            val shakeMag = (shipBass * shipBass * 0.005f + shipBeat * 0.005f).coerceAtMost(0.012f)
+            val t = shipPhase * 0.48f
+            val eps = 0.05f
+
+            // Non-linear sweeping flight path (multi-harmonic yaw & pitch carving gentle curves)
+            val shipYaw = 0.34f * sin(t * 0.24f) + 0.14f * sin(t * 0.43f + 1.1f)
+            val shipPitch = 0.14f * sin(t * 0.18f + 0.5f) + 0.06f * cos(t * 0.33f)
+            val nextYaw = 0.34f * sin((t + eps) * 0.24f) + 0.14f * sin((t + eps) * 0.43f + 1.1f)
+            val nextPitch = 0.14f * sin((t + eps) * 0.18f + 0.5f) + 0.06f * cos((t + eps) * 0.33f)
+            val yawRate = (nextYaw - shipYaw) / eps
+            val pitchRate = (nextPitch - shipPitch) / eps
+
+            // Bank gracefully INTO every turn (+yaw turns nose left/+X => negative roll dips port/+X wing!)
+            val shipRoll = (-yawRate * 2.8f).coerceIn(-0.56f, 0.56f)
+
+            // Smooth curved plasma wake trailing behind the ship's turn rate
+            val targetCurveX = (-yawRate * 4.4f).coerceIn(-1.15f, 1.15f)
+            val targetCurveY = (pitchRate * 4.0f).coerceIn(-0.75f, 0.75f)
+            turnCurveX += (targetCurveX - turnCurveX) * (dt * 4.0f).coerceIn(0f, 1f)
+            turnCurveY += (targetCurveY - turnCurveY) * (dt * 4.0f).coerceIn(0f, 1f)
+
+            // Build ship heading matrix (without roll) for orbiting chase camera framing
+            Matrix.setIdentityM(headRotMatrix, 0)
+            Matrix.rotateM(headRotMatrix, 0, Math.toDegrees(shipYaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(headRotMatrix, 0, Math.toDegrees((-shipPitch).toDouble()).toFloat(), 1f, 0f, 0f)
+
+            // Build full banked ship model matrix (surge slightly forward on bass/beat drops)
+            val surgeZ = (shipBass * 0.14f + shipBeat * 0.12f).coerceAtMost(0.32f)
+            Matrix.setIdentityM(shipModelMatrix, 0)
+            Matrix.rotateM(shipModelMatrix, 0, Math.toDegrees(shipYaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(shipModelMatrix, 0, Math.toDegrees((-shipPitch).toDouble()).toFloat(), 1f, 0f, 0f)
+            Matrix.rotateM(shipModelMatrix, 0, Math.toDegrees(shipRoll.toDouble()).toFloat(), 0f, 0f, 1f)
+            // Subtle translation along ship's own heading on warp surge
+            val sfx = shipModelMatrix[8]; val sfy = shipModelMatrix[9]; val sfz = shipModelMatrix[10]
+            shipModelMatrix[12] = sfx * surgeZ
+            shipModelMatrix[13] = sfy * surgeZ
+            shipModelMatrix[14] = sfz * surgeZ
+
+            // Extract true ship basis vectors directly from OpenGL column-major matrix
+            warpRightX = shipModelMatrix[0]; warpRightY = shipModelMatrix[1]; warpRightZ = shipModelMatrix[2]
+            warpUpX = shipModelMatrix[4]; warpUpY = shipModelMatrix[5]; warpUpZ = shipModelMatrix[6]
+            warpFwdX = sfx; warpFwdY = sfy; warpFwdZ = sfz
+
+            // Dynamic orbiting chase camera swinging smoothly around the aft hemisphere
+            val camAz = 0.28f * sin(t * 0.16f + 0.4f) + 0.10f * cos(t * 0.31f)
+            val camEl = 0.15f + 0.16f * sin(t * 0.20f + 1.0f) - 0.05f * sin(t * 0.09f)
+            val camDist = 4.60f - 0.25f * sin(t * 0.29f)
+
+            val ox = sin(camAz) * cos(camEl) * camDist
+            val oy = sin(camEl) * camDist
+            val oz = -cos(camAz) * cos(camEl) * camDist
+
+            val shakeMag = (shipBass * shipBass * 0.008f + shipBeat * 0.008f).coerceAtMost(0.018f)
             val shakeX = sin(shipPhase * 22.0f) * shakeMag
             val shakeY = cos(shipPhase * 27.0f) * shakeMag * 0.8f
 
-            camPosX = 0.42f + sin(camT) * 0.22f + shakeX
-            camPosY = 1.24f + cos(camT * 0.78f) * 0.12f + shakeY
-            camPosZ = -5.50f + sin(camT * 0.55f) * 0.14f
+            // Rotate aft offset by ship heading (without full ship roll so banking clearly pops!)
+            camPosX = headRotMatrix[0] * ox + headRotMatrix[4] * oy + headRotMatrix[8] * oz + shakeX
+            camPosY = headRotMatrix[1] * ox + headRotMatrix[5] * oy + headRotMatrix[9] * oz + shakeY
+            camPosZ = headRotMatrix[2] * ox + headRotMatrix[6] * oy + headRotMatrix[10] * oz
 
-            val targetX = 0.00f
-            val targetY = 0.02f
-            val targetZ = -0.05f
+            // Lead aim smoothly across frame so Voyager weaves dynamically instead of staying dead-center
+            val lx = -0.62f * sin(t * 0.22f) - sin(camAz) * 0.14f
+            val ly = -0.16f * sin(t * 0.17f + 0.9f) + 0.06f
+            val lz = 0.34f
+            val targetX = headRotMatrix[0] * lx + headRotMatrix[4] * ly + headRotMatrix[8] * lz
+            val targetY = headRotMatrix[1] * lx + headRotMatrix[5] * ly + headRotMatrix[9] * lz
+            val targetZ = headRotMatrix[2] * lx + headRotMatrix[6] * ly + headRotMatrix[10] * lz
 
             val fx = targetX - camPosX
             val fy = targetY - camPosY
@@ -311,7 +378,6 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-5f)
             fwdX = fx / fLen; fwdY = fy / fLen; fwdZ = fz / fLen
 
-            // right0 = normalize(cross(fwd, worldUp(0,1,0))) = normalize((-fwdZ, 0, fwdX))
             val r0xRaw = -fwdZ
             val r0zRaw = fwdX
             val r0Len = sqrt(r0xRaw * r0xRaw + r0zRaw * r0zRaw).coerceAtLeast(1e-5f)
@@ -319,14 +385,14 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             val r0y = 0f
             val r0z = r0zRaw / r0Len
 
-            // up0 = cross(right0, fwd)
             val u0x = r0y * fwdZ - r0z * fwdY
             val u0y = r0z * fwdX - r0x * fwdZ
             val u0z = r0x * fwdY - r0y * fwdX
 
-            val roll = 0.045f + sin(camT * 0.85f) * 0.028f
-            val cr = cos(roll)
-            val sr = sin(roll)
+            // Follow only ~20% of ship roll so you dramatically see Voyager lean into curves
+            val camRoll = shipRoll * 0.20f
+            val cr = cos(camRoll)
+            val sr = sin(camRoll)
             rightX = r0x * cr + u0x * sr
             rightY = r0y * cr + u0y * sr
             rightZ = r0z * cr + u0z * sr
@@ -334,7 +400,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             upY = -r0y * sr + u0y * cr
             upZ = -r0z * sr + u0z * cr
 
-            fovScale = (1.66f - shipBeat * 0.03f - shipBass * 0.02f).coerceIn(1.45f, 1.85f)
+            fovScale = (1.54f - shipBeat * 0.055f - shipBass * 0.035f).coerceIn(1.36f, 1.72f)
             val fovYDeg = Math.toDegrees(2.0 * atan((0.5 / fovScale).toDouble())).toFloat()
             val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.5f)
 
@@ -398,6 +464,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCamRight"), rightX, rightY, rightZ)
             GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCamUp"), upX, upY, upZ)
             GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCamFwd"), fwdX, fwdY, fwdZ)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uWarpRight"), warpRightX, warpRightY, warpRightZ)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uWarpUp"), warpUpX, warpUpY, warpUpZ)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uWarpFwd"), warpFwdX, warpFwdY, warpFwdZ)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uFovScale"), fovScale)
             val ringLoc = GLES30.glGetUniformLocation(program, "uShockRings")
             if (ringLoc >= 0) {
@@ -443,6 +512,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
         GLES30.glUseProgram(starshipProgram)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(starshipProgram, "uViewProj"), 1, false, viewProjMatrix, 0)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(starshipProgram, "uModel"), 1, false, shipModelMatrix, 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uNacelleAngle"), nacelleAngleRad)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(starshipProgram, "uCamPos"), camPosX, camPosY, camPosZ)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uPhase"), shipPhase)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(starshipProgram, "uFlowTime"), flowTime)
@@ -453,7 +524,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(starshipProgram, "uPalette"), 4, palette, 0)
         starshipMesh.drawHull()
 
-        // Pass B: Additive 3D camera-facing warp trail ribbons & impulse plumes (hardware depth occluded!)
+        // Pass B: Additive 3D camera-facing curved warp trail ribbons & impulse plumes (depth occluded!)
         GLES30.glDepthMask(false)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -461,6 +532,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
         GLES30.glUseProgram(warpTrailProgram)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(warpTrailProgram, "uViewProj"), 1, false, viewProjMatrix, 0)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(warpTrailProgram, "uModel"), 1, false, shipModelMatrix, 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uNacelleAngle"), nacelleAngleRad)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(warpTrailProgram, "uTurnCurve"), turnCurveX, turnCurveY)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(warpTrailProgram, "uCamPos"), camPosX, camPosY, camPosZ)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uPhase"), shipPhase)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(warpTrailProgram, "uFlowTime"), flowTime)
@@ -472,6 +546,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         // Pass C: Additive depth-occluded navigation beacons, strobes & nozzle core flares
         GLES30.glUseProgram(beaconProgram)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(beaconProgram, "uViewProj"), 1, false, viewProjMatrix, 0)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(beaconProgram, "uModel"), 1, false, shipModelMatrix, 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(beaconProgram, "uNacelleAngle"), nacelleAngleRad)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(beaconProgram, "uCamRight"), rightX, rightY, rightZ)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(beaconProgram, "uCamUp"), upX, upY, upZ)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(beaconProgram, "uPhase"), shipPhase)

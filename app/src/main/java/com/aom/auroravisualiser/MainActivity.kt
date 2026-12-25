@@ -46,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var noAudioBanner: TextView
     private lateinit var nowPlayingCard: LinearLayout
     private lateinit var albumArtView: ImageView
+    private lateinit var textColumn: LinearLayout
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
     private lateinit var splashOverlay: SplashOverlayView
@@ -60,10 +61,14 @@ class MainActivity : AppCompatActivity() {
     private var longPressHandled = false
     private var lastInputWasTouch = false
 
-    // Bulletproof splash & permission lifecycle state
+    // Bulletproof 2-stage splash & permission lifecycle state (Mic -> Notification Access -> 1.25s hold!)
     private var isActivityResumed = false
     private var permissionDialogActive = false
     private var pausedForPermission = false
+    private var waitingForNotifSettings = false
+    private var pausedForNotifSettings = false
+    private var notifSettingsLaunched = false
+    private var notifSettingsLaunchScheduled = false
     private var splashDone = false
     private var splashDismissing = false
     private var splashDismissScheduled = false
@@ -74,7 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var splashMinAfterPermMs = 0L
 
     private val splashDurationMs = 2650L
-    private val splashPostPermHoldMs = 1400L
+    private val splashPostPermHoldMs = 1250L
     private val splashFadeMs = 650L
 
     // Gain steps cycled with short press of OK / Center button or Double Tap
@@ -91,13 +96,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val notifPromptRunnable = Runnable {
+        notifSettingsLaunchScheduled = false
         if (!isActivityResumed || isFinishing || isDestroyed) return@Runnable
-        if (!isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)) {
+        if (shouldPromptNotificationAccess()) {
             prefs.edit().putBoolean("prompted_notif_access", true).apply()
+            notifSettingsLaunched = true
             try {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             } catch (_: Exception) {
+                // Rare ROM without Notification Listener Settings screen: never hang splash!
+                completePermissionsAndHoldSplash()
             }
+        } else if (!splashDone && waitingForNotifSettings) {
+            completePermissionsAndHoldSplash()
         }
     }
 
@@ -195,19 +206,19 @@ class MainActivity : AppCompatActivity() {
             ellipsize = TextUtils.TruncateAt.END
         }
 
-        val textColumn = LinearLayout(this).apply {
+        textColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             addView(trackTitleView)
             addView(trackArtistView)
         }
 
-        // Transparent, borderless Now Playing overlay (auto-fades after 5 seconds)
+        // Transparent, borderless Now Playing overlay centered at the top (auto-fades after 5 seconds)
         nowPlayingCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = null
-            setPadding(8, 8, 16, 8)
+            setPadding(12, 8, 12, 8)
             alpha = 0f
             addView(albumArtView, LinearLayout.LayoutParams(96, 96).apply {
                 marginEnd = 22
@@ -223,7 +234,7 @@ class MainActivity : AppCompatActivity() {
             alpha = 1f
             setProgressTarget(splashDurationMs / 1000f)
             setOnClickListener {
-                if (!permissionDialogActive && splashActiveElapsedMs >= 500L) {
+                if (!permissionDialogActive && !waitingForNotifSettings && splashActiveElapsedMs >= 500L) {
                     dismissSplash(quick = true)
                 }
             }
@@ -237,9 +248,9 @@ class MainActivity : AppCompatActivity() {
             addView(nowPlayingCard, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.START
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
             ).apply {
-                setMargins(48, 44, 48, 0)
+                setMargins(64, 44, 64, 0)
             })
             addView(noAudioBanner, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -272,8 +283,49 @@ class MainActivity : AppCompatActivity() {
             PackageManager.PERMISSION_GRANTED
     }
 
+    private fun shouldPromptNotificationAccess(): Boolean {
+        return !isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)
+    }
+
+    private fun handleFirstPermissionResolved() {
+        permissionDialogActive = false
+        pausedForPermission = false
+        if (shouldPromptNotificationAccess()) {
+            waitingForNotifSettings = true
+            pausedForNotifSettings = false
+            notifSettingsLaunched = false
+            splashOverlay.showWaitingHeroFrame(progress = 0.65f)
+            if (isActivityResumed && !notifSettingsLaunchScheduled) {
+                notifSettingsLaunchScheduled = true
+                mainHandler.removeCallbacks(notifPromptRunnable)
+                mainHandler.postDelayed(notifPromptRunnable, 450L)
+            }
+        } else {
+            completePermissionsAndHoldSplash()
+        }
+    }
+
+    private fun completePermissionsAndHoldSplash() {
+        permissionDialogActive = false
+        pausedForPermission = false
+        waitingForNotifSettings = false
+        pausedForNotifSettings = false
+        notifSettingsLaunched = false
+        notifSettingsLaunchScheduled = false
+        mainHandler.removeCallbacks(notifPromptRunnable)
+
+        splashPostPermMode = true
+        splashMinAfterPermMs = splashActiveElapsedMs
+        splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
+
+        if (isActivityResumed && !splashDone) {
+            splashOverlay.startAnimation()
+            scheduleSplashDismissIfReady()
+        }
+    }
+
     private fun scheduleSplashDismissIfReady() {
-        if (splashDone || splashDismissing || permissionDialogActive || !isActivityResumed) return
+        if (splashDone || splashDismissing || permissionDialogActive || waitingForNotifSettings || !isActivityResumed) return
         if (splashResumeImmediate) {
             splashResumeImmediate = false
             dismissSplash(quick = true)
@@ -323,15 +375,6 @@ class MainActivity : AppCompatActivity() {
         splashOverlay.visibility = View.GONE
         glView.requestFocus()
         applySelection(showBanner = true)
-        maybeScheduleNotificationAccessPrompt()
-    }
-
-    private fun maybeScheduleNotificationAccessPrompt() {
-        if (!isActivityResumed || isFinishing || isDestroyed) return
-        if (!isNotificationAccessGranted() && !prefs.getBoolean("prompted_notif_access", false)) {
-            mainHandler.removeCallbacks(notifPromptRunnable)
-            mainHandler.postDelayed(notifPromptRunnable, 1500L)
-        }
     }
 
     private fun setupTouchControls() {
@@ -410,8 +453,14 @@ class MainActivity : AppCompatActivity() {
         if (track.albumArt != null) {
             albumArtView.setImageBitmap(track.albumArt)
             albumArtView.visibility = View.VISIBLE
+            textColumn.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            trackTitleView.gravity = Gravity.START
+            trackArtistView.gravity = Gravity.START
         } else {
             albumArtView.visibility = View.GONE
+            textColumn.gravity = Gravity.CENTER_HORIZONTAL
+            trackTitleView.gravity = Gravity.CENTER_HORIZONTAL
+            trackArtistView.gravity = Gravity.CENTER_HORIZONTAL
         }
 
         nowPlayingCard.animate().cancel()
@@ -430,9 +479,17 @@ class MainActivity : AppCompatActivity() {
             permissionDialogActive = false
             pausedForPermission = false
             audioEngine.start()
+            if (shouldPromptNotificationAccess()) {
+                waitingForNotifSettings = true
+                pausedForNotifSettings = false
+                notifSettingsLaunched = false
+                notifSettingsLaunchScheduled = true
+                mainHandler.removeCallbacks(notifPromptRunnable)
+                mainHandler.postDelayed(notifPromptRunnable, 1000L)
+            }
         } else {
             permissionDialogActive = true
-            splashOverlay.showWaitingHeroFrame()
+            splashOverlay.showWaitingHeroFrame(progress = 0.32f)
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
     }
@@ -482,40 +539,26 @@ class MainActivity : AppCompatActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 101) {
-            permissionDialogActive = false
-            pausedForPermission = false
-            splashPostPermMode = true
-            splashMinAfterPermMs = splashActiveElapsedMs
-            splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
-
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 audioEngine.start()
             } else {
                 audioEngine.statusText = "Permission Denied"
             }
-
-            if (isActivityResumed && !splashDone) {
-                splashOverlay.startAnimation()
-                scheduleSplashDismissIfReady()
-            }
+            handleFirstPermissionResolved()
         }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // Safety net for Android TV ROMs if the system dialog closes without expected ordering
-        if (hasFocus && permissionDialogActive && pausedForPermission && !splashDone) {
-            permissionDialogActive = false
-            pausedForPermission = false
-            splashPostPermMode = true
-            splashMinAfterPermMs = splashActiveElapsedMs
-            splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
-            if (hasRecordAudioPermission()) {
-                audioEngine.start()
-            }
-            if (isActivityResumed && !splashDone) {
-                splashOverlay.startAnimation()
-                scheduleSplashDismissIfReady()
+        // Safety net for Android TV ROMs if a system permission screen closes without expected ordering
+        if (hasFocus && !splashDone) {
+            if (permissionDialogActive && pausedForPermission) {
+                if (hasRecordAudioPermission()) {
+                    audioEngine.start()
+                }
+                handleFirstPermissionResolved()
+            } else if (waitingForNotifSettings && pausedForNotifSettings) {
+                completePermissionsAndHoldSplash()
             }
         }
     }
@@ -526,7 +569,7 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_SPACE -> {
-                    if (!permissionDialogActive && splashActiveElapsedMs >= 500L) {
+                    if (!permissionDialogActive && !waitingForNotifSettings && splashActiveElapsedMs >= 500L) {
                         dismissSplash(quick = true)
                     }
                     true
@@ -633,24 +676,30 @@ class MainActivity : AppCompatActivity() {
         glView.onResume()
 
         if (hasRecordAudioPermission()) {
-            if (permissionDialogActive) {
-                permissionDialogActive = false
-                pausedForPermission = false
-                splashPostPermMode = true
-                splashMinAfterPermMs = splashActiveElapsedMs
-                splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
-            }
             audioEngine.start()
+            if (permissionDialogActive) {
+                handleFirstPermissionResolved()
+            }
         }
 
         if (!splashDone) {
-            if (!permissionDialogActive) {
+            // Returning from the 2nd permission screen (Notification Access Settings):
+            // keep the AoM splash logo brightly visible for ~1.25s before fading out!
+            if (waitingForNotifSettings) {
+                if (pausedForNotifSettings || notifSettingsLaunched || !shouldPromptNotificationAccess()) {
+                    completePermissionsAndHoldSplash()
+                } else if (!notifSettingsLaunchScheduled) {
+                    notifSettingsLaunchScheduled = true
+                    mainHandler.removeCallbacks(notifPromptRunnable)
+                    mainHandler.postDelayed(notifPromptRunnable, 450L)
+                }
+            }
+
+            if (!permissionDialogActive && !waitingForNotifSettings) {
                 splashResumeTickMs = SystemClock.elapsedRealtime()
             }
             splashOverlay.startAnimation()
             scheduleSplashDismissIfReady()
-        } else {
-            maybeScheduleNotificationAccessPrompt()
         }
 
         if (slideshowEnabled) {
@@ -660,12 +709,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        if (!splashDone && !permissionDialogActive && splashResumeTickMs > 0L) {
+        if (!splashDone && !permissionDialogActive && !waitingForNotifSettings && splashResumeTickMs > 0L) {
             splashActiveElapsedMs += (SystemClock.elapsedRealtime() - splashResumeTickMs).coerceAtLeast(0L)
             splashResumeTickMs = 0L
         }
         if (permissionDialogActive) {
             pausedForPermission = true
+        }
+        if (waitingForNotifSettings && notifSettingsLaunched) {
+            pausedForNotifSettings = true
         }
         isActivityResumed = false
 
@@ -673,6 +725,9 @@ class MainActivity : AppCompatActivity() {
         splashDismissScheduled = false
         mainHandler.removeCallbacks(slideshowRunnable)
         mainHandler.removeCallbacks(notifPromptRunnable)
+        if (!notifSettingsLaunched) {
+            notifSettingsLaunchScheduled = false
+        }
 
         if (!splashDone) {
             if (splashDismissing) {

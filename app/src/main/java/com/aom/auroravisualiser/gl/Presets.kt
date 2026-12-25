@@ -494,6 +494,9 @@ object Presets {
         uniform vec3 uCamRight;
         uniform vec3 uCamUp;
         uniform vec3 uCamFwd;
+        uniform vec3 uWarpRight;
+        uniform vec3 uWarpUp;
+        uniform vec3 uWarpFwd;
         uniform float uFovScale;
         uniform vec4 uShockRings[2]; // x=radius, y=intensity, z=width, w=age (0..1)
 
@@ -507,27 +510,27 @@ object Presets {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
             vec3 rd = normalize(uCamRight * uv.x + uCamUp * uv.y + uCamFwd * uFovScale);
 
+            // Project camera ray into the ship's real heading frame so the warp tunnel steers with Voyager!
+            vec3 rdW = vec3(dot(rd, uWarpRight), dot(rd, uWarpUp), dot(rd, uWarpFwd));
+            vec2 tunnelPlane = rdW.xy / max(rdW.z, 0.24);
+            float rad = length(tunnelPlane);
+
             float bassC = clamp(uBass, 0.0, 1.45);
             float highC = clamp(uHigh, 0.0, 1.45);
             float beatC = clamp(uBeat, 0.0, 1.0);
-
-            // Pure OLED black deep space aligned strictly with warp axis (+Z)
-            vec2 tunnelPlane = rd.xy / max(rd.z, 0.10);
-            float rad = length(tunnelPlane);
 
             vec3 col = vec3(0.0);
 
             // Punchy vanishing-point Doppler core + soft outer warp halo (grid-free!)
             vec3 coreWarpCol = mix(uPalette[1], vec3(0.92, 0.97, 1.0), 0.58);
             vec3 haloWarpCol = mix(uPalette[2], uPalette[3], 0.42);
-            float innerCore = exp(-rad * 8.2) * (0.14 + bassC * 0.22 + beatC * 0.18);
-            float outerHalo = exp(-rad * 2.55) * (0.045 + bassC * 0.085 + beatC * 0.055);
+            float innerCore = exp(-rad * 7.4) * (0.16 + bassC * 0.24 + beatC * 0.20);
+            float outerHalo = exp(-rad * 2.35) * (0.05 + bassC * 0.095 + beatC * 0.065);
             col += coreWarpCol * innerCore + haloWarpCol * outerHalo;
 
-            // 5-layer warp tunnel axes (computed first so subspace ripples reuse radialDir cleanly, zero atan seam)
             vec2 radialDir = (rad > 0.0001) ? (tunnelPlane / rad) : vec2(0.0, 1.0);
 
-            // Whisper-subtle deep-space subspace ripples on heavy beats (no hard white radar outline!)
+            // Whisper-subtle deep-space subspace ripples centered on the steering warp core
             float ringStarBoost = 0.0;
             for (int i = 0; i < 2; i++) {
                 float r = uShockRings[i].x;
@@ -536,48 +539,47 @@ object Presets {
                     float w = max(uShockRings[i].z, 0.04);
                     float age = uShockRings[i].w;
                     float dist = rad - r;
-                    // Wide, velvety palette shimmer instead of a sharp white line
                     float effW = (dist > 0.0) ? (w * 0.95) : (w * 1.45);
                     float shell = exp(-(dist * dist) / (effW * effW));
-                    // Gentle fade before reaching outer screen corners + soft organic angular breakup
-                    float radFade = 1.0 - smoothstep(0.28, 0.72, r);
+                    float radFade = 1.0 - smoothstep(0.30, 0.78, r);
                     float breakup = 0.72 + 0.28 * sin(radialDir.x * 3.1 + age * 4.2)
                                                 * cos(radialDir.y * 2.7 - uPhase * 0.35);
 
                     vec3 ringTint = mix(uPalette[3], uPalette[1], 0.38 * (1.0 - age));
                     ringTint = mix(ringTint, uPalette[2], age * 0.22);
 
-                    col += ringTint * shell * breakup * radFade * amp * 0.13;
+                    col += ringTint * shell * breakup * radFade * amp * 0.14;
                     ringStarBoost += shell * radFade * amp;
                 }
             }
             vec2 tangDir = vec2(-radialDir.y, radialDir.x);
 
-            for (int layer = 0; layer < 5; layer++) {
+            // 7 high-velocity warp layers for intense speed & rich depth parallax
+            for (int layer = 0; layer < 7; layer++) {
                 float fl = float(layer);
-                float depth = fract(fl * 0.20 + uFlowTime * 0.38);
-                float zScale = mix(18.0, 1.15, depth);
-                float fade = smoothstep(0.0, 0.16, depth) * (1.0 - smoothstep(0.84, 1.0, depth));
+                float depth = fract(fl * 0.142857 + uFlowTime * 0.48);
+                float zScale = mix(19.0, 1.05, depth);
+                float fade = smoothstep(0.0, 0.14, depth) * (1.0 - smoothstep(0.84, 1.0, depth));
 
                 vec2 starSpace = tunnelPlane * zScale + fl * 19.7;
                 vec2 id = floor(starSpace);
                 vec2 gv = fract(starSpace) - 0.5;
                 float rnd = hash21(id + fl * 11.3);
 
-                if (rnd > 0.65) {
+                if (rnd > 0.64) {
                     vec2 offset = vec2(rnd - 0.5, fract(rnd * 27.3) - 0.5) * 0.66;
                     vec2 delta = gv - offset;
                     float along = dot(delta, radialDir);
                     float perp = dot(delta, tangDir);
 
-                    float streakLen = 0.018 + depth * (0.095 + bassC * 0.155 + beatC * 0.145) * min(rad, 1.8) * 1.48;
-                    float width = mix(0.014, 0.025, depth);
+                    float streakLen = 0.026 + depth * (0.155 + bassC * 0.220 + beatC * 0.200) * min(rad, 2.0) * 1.62;
+                    float width = mix(0.013, 0.025, depth);
                     float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
                     float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
-                    float hotCore = (1.0 - smoothstep(0.0, width * 0.42, dStreak)) * fade;
+                    float hotCore = (1.0 - smoothstep(0.0, width * 0.40, dStreak)) * fade;
 
-                    vec3 starTint = (rnd > 0.90) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.84, 0.93, 1.0), 0.60));
-                    float boost = 1.15 + highC * 0.60 + beatC * 0.52 + ringStarBoost * 0.35;
+                    vec3 starTint = (rnd > 0.90) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.62));
+                    float boost = 1.18 + highC * 0.62 + beatC * 0.55 + ringStarBoost * 0.36;
                     col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost;
                 }
             }
@@ -594,16 +596,48 @@ object Presets {
         layout(location = 2) in float aPartId;
 
         uniform mat4 uViewProj;
+        uniform mat4 uModel;
+        uniform float uNacelleAngle;
 
         out vec3 vLocalPos;
         out vec3 vLocalNorm;
+        out vec3 vWorldPos;
+        out vec3 vWorldNorm;
+        out vec3 vPivPos;
         out float vPartId;
 
         void main() {
+            vec3 p = aPos;
+            vec3 n = aNormal;
+            float part = floor(aPartId + 0.5);
+            float c = cos(uNacelleAngle);
+            float sn = sin(uNacelleAngle);
+            float s = (aPos.x >= 0.0) ? 1.0 : -1.0;
+
+            if (abs(part - 6.0) < 0.2) {
+                // Pivot stubby Intrepid-class pylon cleanly around hinge H = (s*0.23, -0.02)
+                vec2 rel = vec2(aPos.x - s * 0.23, aPos.y + 0.02);
+                p.x = s * 0.23 + rel.x * c - (s * rel.y) * sn;
+                p.y = -0.02 + (s * rel.x) * sn + rel.y * c;
+
+                float nx0 = aNormal.x;
+                float ny0 = aNormal.y;
+                n.x = nx0 * c - (s * ny0) * sn;
+                n.y = (s * nx0) * sn + ny0 * c;
+            } else if (part > 6.8) {
+                // Rigidly translate compact nacelles, Bussards & exhaust vents along exact hinge arc
+                p.x += s * 0.43 * (c - 1.0);
+                p.y += 0.43 * sn;
+            }
+
+            vec4 wp = uModel * vec4(p, 1.0);
             vLocalPos = aPos;
             vLocalNorm = aNormal;
+            vPivPos = p;
+            vWorldPos = wp.xyz;
+            vWorldNorm = mat3(uModel) * n;
             vPartId = aPartId;
-            gl_Position = uViewProj * vec4(aPos, 1.0);
+            gl_Position = uViewProj * wp;
         }
     """
 
@@ -612,6 +646,9 @@ object Presets {
 
         in vec3 vLocalPos;
         in vec3 vLocalNorm;
+        in vec3 vWorldPos;
+        in vec3 vWorldNorm;
+        in vec3 vPivPos;
         in float vPartId;
 
         out vec4 fragColor;
@@ -619,6 +656,7 @@ object Presets {
         uniform vec3 uCamPos;
         uniform float uPhase;
         uniform float uFlowTime;
+        uniform float uNacelleAngle;
         uniform float uBass, uMid, uHigh, uBeat;
         uniform vec3 uPalette[4];
 
@@ -628,132 +666,184 @@ object Presets {
             return fract(p.x * p.y);
         }
 
+        // Exact mirror of StarshipMesh Intrepid-class saucer half-width curve
+        float saucerHalfW(float z) {
+            float u = clamp((z + 0.24) / 1.88, 0.0, 1.0);
+            if (u < 0.34) {
+                float s = u / 0.34;
+                return max(0.025, 0.25 + 0.44 * pow(max(sin(s * 1.5707963), 0.0), 0.72));
+            }
+            float s = (u - 0.34) / 0.66;
+            return max(0.025, 0.69 * pow(max(1.0 - pow(s, 1.92), 0.0), 0.50));
+        }
+
         void main() {
             vec3 p = vLocalPos;
-            vec3 n = normalize(vLocalNorm);
-            vec3 viewDir = normalize(uCamPos - p);
+            vec3 nLoc = normalize(vLocalNorm);
+            vec3 nW = normalize(vWorldNorm);
+            vec3 viewDir = normalize(uCamPos - vWorldPos);
             vec3 symP = vec3(abs(p.x), p.y, p.z);
             float part = floor(vPartId + 0.5);
 
-            vec3 enginePlasmaCol = mix(uPalette[1], uPalette[2], 0.35 + 0.25 * sin(uPhase * 1.5));
-            vec3 bussardCol = mix(vec3(1.0, 0.28, 0.12), uPalette[3], 0.35);
+            vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * sin(uPhase * 1.5));
+            vec3 bussardCol = mix(vec3(1.0, 0.28, 0.10), uPalette[3], 0.28);
 
-            // Procedural Starfleet Aztec metallic paneling (seam-free 3D object coordinates!)
+            // Procedural Starfleet Aztec metallic hull paneling (seam-free 3D coordinates!)
             float hullAztec = 1.0;
             if (part < 1.5) {
-                vec2 sRel = vec2(p.x, p.z - 0.58);
-                vec2 sPolar = vec2(atan(sRel.x, sRel.y) * 11.0, length(sRel) * 13.0);
+                vec2 sRel = vec2(p.x, (p.z - 0.44) * 0.72);
+                vec2 sPolar = vec2(atan(sRel.x, sRel.y) * 12.0, length(sRel) * 15.0);
                 float panel = hash21(floor(sPolar));
                 float ringLine = smoothstep(0.91, 0.98, abs(fract(sPolar.y) - 0.5) * 2.0);
                 float seamAng = smoothstep(0.93, 0.99, abs(fract(sPolar.x) - 0.5) * 2.0);
                 hullAztec = mix(0.84, 1.13, panel) * (1.0 - max(ringLine, seamAng * 0.65) * 0.14);
             } else {
-                vec2 axialUv = vec2(p.z * 9.5, atan(p.y, p.x) * 4.5);
+                vec2 axialUv = vec2(p.z * 10.5, atan(p.y, p.x) * 4.5);
                 float panel = hash21(floor(axialUv));
                 float seamZ = smoothstep(0.92, 0.98, abs(fract(axialUv.x) - 0.5) * 2.0);
                 hullAztec = mix(0.86, 1.11, panel) * (1.0 - seamZ * 0.10);
             }
 
-            vec3 baseHull = mix(vec3(0.56, 0.62, 0.72), uPalette[2], 0.16) * hullAztec;
-            // Slightly darker gunmetal tone on pylons, neck & aft nacelle bevel rims
-            if (abs(part - 3.0) < 0.2 || abs(part - 6.0) < 0.2) {
-                baseHull *= 0.86;
+            vec3 baseHull = mix(vec3(0.58, 0.64, 0.74), uPalette[2], 0.13) * hullAztec;
+            if (abs(part - 2.0) < 0.2) {
+                baseHull *= 0.76; // sleek dark gunmetal impulse housing pods
+            } else if (abs(part - 6.0) < 0.2) {
+                baseHull *= 0.84; // slightly darker brushed titanium pylons
             }
 
-            // Simple analytic crevice darkening mimicking ambient occlusion (zero SDF cost!)
+            // Simple analytic crevice darkening mimicking ambient occlusion
             float ao = 1.0;
-            if (abs(part - 3.0) < 0.2) ao = 0.78 + 0.22 * smoothstep(-0.14, 0.10, p.y);
-            if (part < 0.5 && p.y < 0.21) ao = 0.76 + 0.24 * smoothstep(0.08, 0.48, length(vec2(p.x, p.z - 0.20)));
-            if (abs(part - 6.0) < 0.2) ao = 0.75 + 0.25 * smoothstep(0.14, 0.40, symP.x);
+            if (abs(part - 3.0) < 0.2) ao = 0.76 + 0.24 * smoothstep(-0.08, 0.16, p.y);
+            if (part < 0.5 && p.y < 0.21) ao = 0.78 + 0.22 * smoothstep(0.18, 0.52, abs(p.x));
+            if (abs(part - 6.0) < 0.2) ao = 0.76 + 0.24 * smoothstep(0.18, 0.42, symP.x);
 
-            // Cinematic 3-point lighting + twin nacelle plasma bounce + cool Fresnel rim
-            vec3 keyDir = normalize(vec3(-0.62, 0.74, -0.26));
-            vec3 fillDir = normalize(vec3(0.55, -0.35, -0.68));
-            float keyDiff = max(dot(n, keyDir), 0.0);
-            float fillDiff = max(dot(n, fillDir), 0.0) * 0.26;
-            float spec = pow(max(dot(reflect(-keyDir, n), viewDir), 0.0), 34.0);
-            float fresnel = pow(clamp(1.0 - max(dot(n, viewDir), 0.0), 0.0, 1.0), 3.3);
+            // Cinematic 3-point world-space lighting (shimmers dynamically as Voyager banks & rolls!)
+            vec3 keyDir = normalize(vec3(-0.60, 0.76, -0.24));
+            vec3 fillDir = normalize(vec3(0.55, -0.32, -0.68));
+            float keyDiff = max(dot(nW, keyDir), 0.0);
+            float fillDiff = max(dot(nW, fillDir), 0.0) * 0.28;
+            float spec = pow(max(dot(reflect(-keyDir, nW), viewDir), 0.0), 36.0);
+            float fresnel = pow(clamp(1.0 - max(dot(nW, viewDir), 0.0), 0.0, 1.0), 3.2);
 
-            float dNacLight = length(symP - vec3(0.72, 0.24, -0.78));
-            float plasmaBounce = exp(-dNacLight * 1.90) * (0.68 + uBass * 0.44 + uBeat * 0.58);
-            vec3 litCol = baseHull * (0.10 + keyDiff * 0.78 + fillDiff) * ao
-                        + enginePlasmaCol * baseHull * plasmaBounce * 0.85
-                        + vec3(0.92, 0.96, 1.0) * spec * (0.72 + uHigh * 0.24) * ao
-                        + mix(uPalette[2], vec3(0.78, 0.90, 1.0), 0.55) * fresnel * (0.36 + uHigh * 0.24);
+            // Dynamic nacelle plasma bounce moves accurately with the variable-geometry pylons!
+            float nacDx = 0.43 * (cos(uNacelleAngle) - 1.0);
+            float nacDy = 0.43 * sin(uNacelleAngle);
+            vec3 pivSym = vec3(abs(vPivPos.x), vPivPos.y, vPivPos.z);
+            vec3 nacCenter = vec3(0.68 + nacDx, -0.02 + nacDy, -0.88);
+            float dNacLight = length(pivSym - nacCenter);
+            float plasmaBounce = exp(-dNacLight * 2.05) * (0.72 + uBass * 0.46 + uBeat * 0.62);
+
+            // Subtle blue deflector bounce on the saucer chin underside
+            float dDefLight = length(vPivPos - vec3(0.0, -0.05, 0.49));
+            float defBounce = exp(-dDefLight * 3.1) * step(vPivPos.y, 0.22) * (0.35 + uBass * 0.25);
+
+            vec3 litCol = baseHull * (0.11 + keyDiff * 0.80 + fillDiff) * ao
+                        + enginePlasmaCol * baseHull * plasmaBounce * 0.88
+                        + mix(uPalette[1], vec3(0.32, 0.82, 1.0), 0.62) * baseHull * defBounce * 0.55
+                        + vec3(0.93, 0.97, 1.0) * spec * (0.74 + uHigh * 0.26) * ao
+                        + mix(uPalette[2], vec3(0.78, 0.90, 1.0), 0.55) * fresnel * (0.38 + uHigh * 0.24);
 
             vec3 emissive = vec3(0.0);
 
-            // Part 0: Primary saucer windows, dorsal phaser strip
+            // Part 0: Arrowhead saucer windows & curved forward phaser array strip
             if (part < 0.5) {
-                float sRad = length((p.xz - vec2(0.0, 0.58)) / vec2(0.78, 0.96));
-                float winRim = smoothstep(0.56, 0.86, sRad) * (1.0 - smoothstep(0.022, 0.056, abs(p.y - 0.22)));
-                float winAngle = atan(p.x, p.z - 0.58) * 34.0;
-                float winLit = step(0.46, hash21(vec2(floor(winAngle), floor(p.y * 42.0))))
-                             * smoothstep(0.30, 0.42, fract(winAngle))
-                             * (1.0 - smoothstep(0.68, 0.78, fract(winAngle)));
-                emissive += vec3(0.96, 0.92, 0.82) * winRim * winLit * 1.0;
+                float hwHere = saucerHalfW(p.z);
+                float edgeNorm = abs(p.x) / hwHere;
+                float uBow = clamp((p.z + 0.24) / 1.88, 0.0, 1.0);
+                // Contour-hugging rim window strip around arrowhead bevel
+                float winRim = smoothstep(0.66, 0.90, edgeNorm) * (1.0 - smoothstep(0.022, 0.055, abs(p.y - 0.225)));
+                float zWin = p.z * 26.0;
+                float yDeck = floor(p.y * 46.0);
+                float winLit = step(0.45, hash21(vec2(floor(zWin), yDeck)))
+                             * smoothstep(0.28, 0.40, fract(zWin))
+                             * (1.0 - smoothstep(0.68, 0.80, fract(zWin)));
+                emissive += vec3(0.97, 0.93, 0.82) * winRim * winLit * 1.05;
 
-                float phaserStrip = (1.0 - smoothstep(0.008, 0.024, abs(sRad - 0.72)))
-                                  * smoothstep(0.24, 0.28, p.y) * step(0.32, p.z);
-                emissive += mix(uPalette[3], vec3(1.0, 0.55, 0.30), 0.45) * phaserStrip * 0.38;
+                // Iconic Intrepid dorsal forward phaser array ribbon hugging the curved prow
+                float phaserArc = (1.0 - smoothstep(0.012, 0.036, abs(edgeNorm - 0.72)))
+                                * smoothstep(0.42, 0.52, uBow) * (1.0 - smoothstep(0.94, 0.99, uBow))
+                                * smoothstep(0.245, 0.275, p.y);
+                emissive += mix(vec3(1.0, 0.56, 0.28), uPalette[3], 0.35) * phaserArc * 0.36;
             }
-            // Part 1: Bridge crown skylight glow
+            // Part 1: Bridge crown skylight + aft command lounge viewports
             else if (abs(part - 1.0) < 0.2) {
-                float bridgeCrown = (1.0 - smoothstep(0.0, 0.075, length(p.xz - vec2(0.0, 0.48))))
-                                  * smoothstep(0.365, 0.392, p.y);
-                emissive += mix(uPalette[1], vec3(0.92, 0.96, 1.0), 0.72) * bridgeCrown * (1.0 + uBeat * 0.45);
+                float bridgeCrown = (1.0 - smoothstep(0.0, 0.082, length((p.xz - vec2(0.0, 0.44)) / vec2(0.85, 1.25))))
+                                  * smoothstep(0.358, 0.382, p.y);
+                emissive += mix(uPalette[1], vec3(0.94, 0.98, 1.0), 0.74) * bridgeCrown * (1.05 + uBeat * 0.45);
+
+                float loungeWin = smoothstep(0.42, 0.76, abs(nLoc.x))
+                                * step(-0.18, p.z) * step(p.z, 0.28)
+                                * (1.0 - smoothstep(0.008, 0.024, abs(p.y - 0.312)))
+                                * step(0.42, fract(p.z * 22.0));
+                emissive += vec3(0.96, 0.91, 0.80) * loungeWin * 0.65;
             }
-            // Part 2: Aft impulse engine vents
+            // Part 2: Aft shoulder impulse engine vents (ONLY rear face glows red-orange!)
             else if (abs(part - 2.0) < 0.2) {
-                float rearFace = smoothstep(0.45, 0.82, -n.z);
-                float ventCore = smoothstep(0.095, 0.13, symP.x) * (1.0 - smoothstep(0.28, 0.315, symP.x))
-                               * (1.0 - smoothstep(0.012, 0.028, abs(p.y - 0.255)));
-                emissive += mix(vec3(1.0, 0.34, 0.12), uPalette[1], 0.35) * rearFace * ventCore * (2.2 + uBeat * 0.85);
+                float rearFace = smoothstep(0.48, 0.84, -nLoc.z);
+                float ventCore = smoothstep(0.225, 0.260, symP.x) * (1.0 - smoothstep(0.395, 0.430, symP.x))
+                               * (1.0 - smoothstep(0.011, 0.026, abs(p.y - 0.228)));
+                emissive += mix(vec3(1.0, 0.34, 0.10), uPalette[1], 0.22) * rearFace * ventCore * (2.35 + uBeat * 0.90);
             }
-            // Part 4: Secondary engineering hull viewport rows
+            // Part 4: Secondary engineering hull side viewports + recessed aft shuttlebay fantail!
             else if (abs(part - 4.0) < 0.2) {
-                float engSide = smoothstep(0.42, 0.75, abs(n.x)) * step(-0.72, p.z) * step(p.z, 0.22);
-                float rowBand = (1.0 - smoothstep(0.014, 0.036, abs(p.y + 0.175)));
+                float engSide = smoothstep(0.44, 0.78, abs(nLoc.x)) * step(-0.82, p.z) * step(p.z, 0.30);
+                float rowBand = (1.0 - smoothstep(0.013, 0.032, abs(p.y + 0.055)));
                 float zCell = p.z * 28.0;
                 float winLit = step(0.44, hash21(vec2(floor(zCell), 3.7)))
                              * smoothstep(0.30, 0.42, fract(zCell))
                              * (1.0 - smoothstep(0.68, 0.78, fract(zCell)));
                 emissive += vec3(0.96, 0.92, 0.82) * engSide * rowBand * winLit * 0.95;
+
+                // Iconic aft fantail shuttlebay door recess on the beveled stern
+                float sternFace = smoothstep(0.55, 0.88, -nLoc.z) * step(p.z, -1.03);
+                float bayRect = (1.0 - smoothstep(0.050, 0.072, symP.x))
+                              * (1.0 - smoothstep(0.018, 0.034, abs(p.y - 0.032)));
+                float baySlit = (1.0 - smoothstep(0.044, 0.058, symP.x))
+                              * (1.0 - smoothstep(0.005, 0.012, abs(p.y - 0.032)));
+                litCol *= (1.0 - sternFace * bayRect * 0.72);
+                emissive += mix(vec3(0.75, 0.90, 1.0), uPalette[1], 0.30) * sternFace * baySlit * 1.10;
             }
-            // Part 5: Forward deflector dish
+            // Part 5: Recessed elliptical blue main deflector dish + bronze metallic collar rim!
             else if (abs(part - 5.0) < 0.2) {
-                float dR = length(vec2(p.x / 0.145, (p.y + 0.175) / 0.098));
-                float dishGlow = 1.0 - smoothstep(0.10, 0.98, dR);
-                float core = 1.0 - smoothstep(0.0, 0.28, dR);
-                float ring = 1.0 - smoothstep(0.0, 0.12, abs(dR - 0.62));
-                vec3 defCol = mix(uPalette[1], vec3(0.35, 0.82, 1.0), 0.60);
-                emissive += defCol * (dishGlow * 1.55 + ring * 1.0) * (1.0 + uBass * 0.62)
-                          + vec3(0.90, 0.97, 1.0) * core * (1.35 + uBeat * 0.85);
+                float dR = length(vec2(p.x / 0.172, (p.y + 0.050) / 0.102));
+                if (dR > 0.78) {
+                    // Burnished copper/bronze deflector housing collar
+                    vec3 collar = vec3(0.56, 0.34, 0.17) * (0.28 + keyDiff * 0.85 + fillDiff);
+                    litCol = collar + vec3(1.0, 0.82, 0.58) * spec * 0.55;
+                } else {
+                    float dIn = dR / 0.78;
+                    float dishGlow = 1.0 - smoothstep(0.10, 0.98, dIn);
+                    float core = 1.0 - smoothstep(0.0, 0.30, dIn);
+                    float ring = 1.0 - smoothstep(0.0, 0.14, abs(dIn - 0.62));
+                    vec3 defCol = mix(uPalette[1], vec3(0.24, 0.78, 1.0), 0.72);
+                    emissive += defCol * (dishGlow * 1.65 + ring * 1.05) * (1.0 + uBass * 0.62)
+                              + vec3(0.92, 0.98, 1.0) * core * (1.45 + uBeat * 0.85);
+                }
             }
-            // Part 7: Twin warp nacelle side & top plasma field grilles
+            // Part 7: Compact Intrepid-class warp nacelles (outer, inner & thin dorsal plasma grilles!)
             else if (abs(part - 7.0) < 0.2) {
-                float inNacZ = smoothstep(-1.35, -1.28, p.z) * (1.0 - smoothstep(-0.26, -0.18, p.z));
-                float sideGrille = inNacZ * (1.0 - smoothstep(0.018, 0.044, abs(p.y - 0.24))) * smoothstep(0.45, 0.82, abs(n.x));
-                float topGrille = inNacZ * (1.0 - smoothstep(0.012, 0.030, abs(symP.x - 0.72))) * smoothstep(0.60, 0.88, n.y);
-                float plasmaWave = 0.72 + 0.28 * sin(p.z * 26.0 + uFlowTime * 16.0);
-                float grilleGlow = max(sideGrille, topGrille * 0.68) * plasmaWave;
-                emissive += mix(enginePlasmaCol, vec3(1.0), 0.36) * grilleGlow * (1.95 + uHigh * 0.65 + uBeat * 1.0);
+                float inNacZ = smoothstep(-1.29, -1.21, p.z) * (1.0 - smoothstep(-0.52, -0.44, p.z));
+                float sideGrille = inNacZ * (1.0 - smoothstep(0.016, 0.036, abs(p.y + 0.02))) * smoothstep(0.42, 0.80, abs(nLoc.x));
+                float topGrille = inNacZ * (1.0 - smoothstep(0.008, 0.022, abs(symP.x - 0.68))) * smoothstep(0.60, 0.88, nLoc.y);
+                float plasmaWave = 0.74 + 0.26 * sin(p.z * 28.0 + uFlowTime * 22.0);
+                float grilleGlow = max(sideGrille, topGrille * 0.58) * plasmaWave;
+                emissive += mix(enginePlasmaCol, vec3(1.0), 0.38) * grilleGlow * (2.05 + uHigh * 0.68 + uBeat * 1.05);
             }
-            // Part 8: Twin glowing Bussard front collector domes
+            // Part 8: Compact front Bussard ramscoop collector domes
             else if (abs(part - 8.0) < 0.2) {
-                float frontFactor = smoothstep(-0.20, 0.55, n.z);
-                float swirl = 0.82 + 0.18 * sin(atan(p.y - 0.24, symP.x - 0.72) * 5.0 - uFlowTime * 6.0);
-                litCol *= 0.35;
-                emissive += mix(bussardCol, vec3(1.0, 0.78, 0.48), 0.32 + 0.22 * frontFactor)
-                          * (0.95 + frontFactor * 0.75) * swirl * (1.0 + uBass * 0.45);
+                float frontFactor = smoothstep(-0.22, 0.52, nLoc.z);
+                float swirl = 0.82 + 0.18 * sin(atan(p.y + 0.02, symP.x - 0.68) * 5.0 - uFlowTime * 9.0);
+                litCol *= 0.30;
+                emissive += mix(bussardCol, vec3(1.0, 0.78, 0.44), 0.30 + 0.22 * frontFactor)
+                          * (0.95 + frontFactor * 0.78) * swirl * (1.0 + uBass * 0.48);
             }
-            // Part 9: Twin blazing rear nacelle exhaust nozzles
+            // Part 9: Blazing aft nacelle warp plasma vents
             else if (abs(part - 9.0) < 0.2) {
-                float dNoz = length(vec2((symP.x - 0.72) / 0.048, (p.y - 0.24) / 0.056));
+                float dNoz = length(vec2((symP.x - 0.68) / 0.056, (p.y + 0.02) / 0.040));
                 float core = 1.0 - smoothstep(0.0, 0.88, dNoz);
                 litCol *= 0.15;
-                emissive += mix(enginePlasmaCol, vec3(1.0, 0.98, 1.0), 0.70 * core)
-                          * (2.0 + core * 1.55) * (1.0 + uBass * 0.54 + uBeat * 0.65);
+                emissive += mix(enginePlasmaCol, vec3(1.0, 0.98, 1.0), 0.72 * core)
+                          * (2.15 + core * 1.60) * (1.0 + uBass * 0.56 + uBeat * 0.68);
             }
 
             vec3 col = litCol + emissive;
@@ -768,7 +858,10 @@ object Presets {
         layout(location = 2) in vec4 aStyle;  // x=baseLen, y=fadeRate, z=surgeSpeed, w=trailType(0=main,1=wisp,2=impulse)
 
         uniform mat4 uViewProj;
+        uniform mat4 uModel;
         uniform vec3 uCamPos;
+        uniform float uNacelleAngle;
+        uniform vec2 uTurnCurve; // curved wake bend in ship-local XY opposite turn rate
         uniform float uBass, uBeat;
 
         out float vS;
@@ -782,23 +875,36 @@ object Presets {
             float spreadScale = aParams.w;
             float type = aStyle.w;
 
-            float stretch = (type < 0.5) ? (1.0 + uBass * 0.18 + uBeat * 0.12)
-                          : (type < 1.5) ? (1.0 + uBass * 0.14 + uBeat * 0.10)
+            vec3 anchor = aAnchor;
+            if (type < 1.5) {
+                // Keep nacelle plasma ribbons & slipstream wisps locked to the pivoted Intrepid nacelles!
+                float signX = (anchor.x >= 0.0) ? 1.0 : -1.0;
+                anchor.x += signX * 0.43 * (cos(uNacelleAngle) - 1.0);
+                anchor.y += 0.43 * sin(uNacelleAngle);
+            }
+
+            float stretch = (type < 0.5) ? (1.0 + uBass * 0.24 + uBeat * 0.16)
+                          : (type < 1.5) ? (1.0 + uBass * 0.18 + uBeat * 0.14)
                           : (1.0 + uBass * 0.22 + uBeat * 0.18);
 
             float len = aStyle.x * stretch;
-            vec3 center = aAnchor + vec3(0.0, 0.0, -s * len);
+            vec2 bend = (type < 1.5) ? uTurnCurve : (uTurnCurve * 0.25);
+            vec3 localCenter = anchor + vec3(bend.x * s * s, bend.y * s * s, -s * len);
+            vec3 localTan = normalize(vec3(2.0 * bend.x * s, 2.0 * bend.y * s, -len));
 
-            // Camera-facing billboard ribbon aligned strictly along -Z wake axis (NaN-safe!)
-            vec3 toCam = uCamPos - center;
+            vec3 worldCenter = (uModel * vec4(localCenter, 1.0)).xyz;
+            vec3 worldTan = normalize(mat3(uModel) * localTan);
+
+            // Camera-facing billboard ribbon aligned along the curving wake tangent (NaN-safe!)
+            vec3 toCam = uCamPos - worldCenter;
             float dCam = length(toCam);
             toCam = (dCam > 0.001) ? (toCam / dCam) : vec3(0.0, 1.0, 0.0);
-            vec3 sideRaw = cross(toCam, vec3(0.0, 0.0, -1.0));
+            vec3 sideRaw = cross(toCam, worldTan);
             float sideLen = length(sideRaw);
             vec3 sideDir = (sideLen > 0.001) ? (sideRaw / sideLen) : vec3(1.0, 0.0, 0.0);
 
-            float width = baseWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.07 + uBeat * 0.06);
-            vec3 worldPos = center + sideDir * (side * width);
+            float width = baseWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.08 + uBeat * 0.07);
+            vec3 worldPos = worldCenter + sideDir * (side * width);
 
             vS = s;
             vSide = side;
@@ -831,34 +937,33 @@ object Presets {
 
             float worldS = s * len;
             float nozzleIn = smoothstep(0.0, 0.045, s);
-            float tailOut = exp(-worldS * fadeRate) * (1.0 - smoothstep(0.72, 1.0, s));
+            float tailOut = exp(-worldS * fadeRate) * (1.0 - smoothstep(0.74, 1.0, s));
 
             float plasmaRipple = 0.78 + 0.22 * sin(worldS * 5.8 - uFlowTime * surgeSpeed);
             float shockPulse = pow(max(0.5 + 0.5 * sin(worldS * 3.1 - uFlowTime * (surgeSpeed * 1.25)), 0.0), 6.0)
-                             * (0.28 + uBeat * 0.85);
+                             * (0.30 + uBeat * 0.88);
 
-            // Razor-hot core + soft wide glow halo inside one billboard pass
             float core = exp(-dist * dist * 16.0) * (plasmaRipple + shockPulse);
             float halo = exp(-dist * 2.8) * (1.0 - smoothstep(0.82, 1.0, dist))
-                       * (0.45 + uBass * 0.24 + shockPulse * 0.42);
+                       * (0.45 + uBass * 0.26 + shockPulse * 0.44);
 
-            vec3 enginePlasmaCol = mix(uPalette[1], uPalette[2], 0.35 + 0.25 * sin(uPhase * 1.5));
+            vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * sin(uPhase * 1.5));
             vec3 coreCol;
             vec3 haloCol;
             float gain;
 
             if (type < 0.5) {
                 coreCol = mix(enginePlasmaCol, vec3(1.0, 0.98, 1.0), 0.62);
-                haloCol = mix(uPalette[1], uPalette[3], 0.40);
-                gain = 1.28;
+                haloCol = mix(uPalette[1], uPalette[3], 0.35);
+                gain = 1.32;
             } else if (type < 1.5) {
                 coreCol = mix(uPalette[2], vec3(0.85, 0.94, 1.0), 0.40);
                 haloCol = enginePlasmaCol;
-                gain = 0.72;
+                gain = 0.74;
             } else {
-                coreCol = mix(vec3(1.0, 0.48, 0.22), uPalette[1], 0.35);
-                haloCol = mix(vec3(1.0, 0.24, 0.12), uPalette[3], 0.40);
-                gain = 1.15;
+                coreCol = mix(vec3(1.0, 0.48, 0.20), uPalette[1], 0.25);
+                haloCol = mix(vec3(1.0, 0.24, 0.10), uPalette[3], 0.32);
+                gain = 1.18;
             }
 
             vec3 col = (coreCol * core * 1.35 + haloCol * halo * 0.72) * nozzleIn * tailOut * gain;
@@ -872,6 +977,8 @@ object Presets {
         layout(location = 2) in vec2 aMeta; // x=size, y=beaconType(0=red,1=green,2=strobe,3=nozzle)
 
         uniform mat4 uViewProj;
+        uniform mat4 uModel;
+        uniform float uNacelleAngle;
         uniform vec3 uCamRight;
         uniform vec3 uCamUp;
         uniform float uBass, uBeat;
@@ -880,13 +987,18 @@ object Presets {
         out float vType;
 
         void main() {
+            vec3 localCenter = aCenter;
             float scale = aMeta.x;
             if (aMeta.y > 2.5) {
-                scale *= (1.0 + uBass * 0.14 + uBeat * 0.18);
+                float signX = (localCenter.x >= 0.0) ? 1.0 : -1.0;
+                localCenter.x += signX * 0.43 * (cos(uNacelleAngle) - 1.0);
+                localCenter.y += 0.43 * sin(uNacelleAngle);
+                scale *= (1.0 + uBass * 0.16 + uBeat * 0.20);
             } else if (aMeta.y > 1.5) {
                 scale *= (1.0 + uBeat * 0.10);
             }
-            vec3 pos = aCenter + (uCamRight * aCorner.x + uCamUp * aCorner.y) * scale;
+            vec3 worldCenter = (uModel * vec4(localCenter, 1.0)).xyz;
+            vec3 pos = worldCenter + (uCamRight * aCorner.x + uCamUp * aCorner.y) * scale;
             vCorner = aCorner;
             vType = aMeta.y;
             gl_Position = uViewProj * vec4(pos, 1.0);
@@ -925,9 +1037,9 @@ object Presets {
                 tint = vec3(0.95, 0.98, 1.0);
                 amp = whiteStrobe;
             } else {
-                vec3 enginePlasmaCol = mix(uPalette[1], uPalette[2], 0.35 + 0.25 * sin(uPhase * 1.5));
+                vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * sin(uPhase * 1.5));
                 tint = mix(enginePlasmaCol, vec3(1.0, 0.98, 1.0), 0.62);
-                amp = 0.95 + uBass * 0.45 + uBeat * 0.62;
+                amp = 0.98 + uBass * 0.48 + uBeat * 0.65;
             }
 
             vec3 col = tint * (pin * 1.65 + glow * 0.45) * amp;
