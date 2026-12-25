@@ -60,6 +60,7 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
     private var presetIdx = 0
+    private var lastTrackKey: String? = null
     private var paletteIdx = 0
     private var gainValue = 0.6f
     private var slideshowEnabled = false
@@ -475,6 +476,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showNowPlayingBanner(track: TrackInfo) {
+        val trackKey = "${track.title.trim()}|${track.artist.trim()}"
+        if (trackKey.isNotBlank() && trackKey != lastTrackKey) {
+            val isFirstTrack = lastTrackKey == null
+            lastTrackKey = trackKey
+            if (!isFirstTrack && Presets.ALL.getOrNull(presetIdx)?.name?.contains("Stardust", ignoreCase = true) == true) {
+                glView.queueEvent {
+                    glView.renderer.cycleStarshipWithWarp()
+                }
+            }
+        }
         if (!::nowPlayingCard.isInitialized) return
         trackTitleView.text = "\u266A  ${track.title}"
         if (track.artist.isNotBlank()) {
