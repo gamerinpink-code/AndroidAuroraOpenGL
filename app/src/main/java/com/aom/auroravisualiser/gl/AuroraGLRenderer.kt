@@ -95,6 +95,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val uResolution = GLES30.glGetUniformLocation(program, "uResolution")
         val uPhase = GLES30.glGetUniformLocation(program, "uPhase")
         val uFlowTime = GLES30.glGetUniformLocation(program, "uFlowTime")
+        val uStarFlowPhase = GLES30.glGetUniformLocation(program, "uStarFlowPhase")
         val uBass = GLES30.glGetUniformLocation(program, "uBass")
         val uMid = GLES30.glGetUniformLocation(program, "uMid")
         val uHigh = GLES30.glGetUniformLocation(program, "uHigh")
@@ -122,9 +123,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var starshipProgram = 0
     private var shipViewProjLoc = -1
     private var shipModelLoc = -1
-    private var shipNacelleAngleLoc = -1
+    private var shipNacelleCSLoc = -1
     private var shipCamPosLoc = -1
-    private var shipPhaseLoc = -1
+    private var shipSinPhase15Loc = -1
     private var shipFlowTimeLoc = -1
     private var shipBassLoc = -1
     private var shipMidLoc = -1
@@ -135,10 +136,10 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var warpTrailProgram = 0
     private var trailViewProjLoc = -1
     private var trailModelLoc = -1
-    private var trailNacelleAngleLoc = -1
+    private var trailNacelleCSLoc = -1
     private var trailTurnCurveLoc = -1
     private var trailCamPosLoc = -1
-    private var trailPhaseLoc = -1
+    private var trailSinPhase15Loc = -1
     private var trailFlowTimeLoc = -1
     private var trailBassLoc = -1
     private var trailBeatLoc = -1
@@ -147,10 +148,11 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var beaconProgram = 0
     private var beaconViewProjLoc = -1
     private var beaconModelLoc = -1
-    private var beaconNacelleAngleLoc = -1
+    private var beaconNacelleCSLoc = -1
     private var beaconCamRightLoc = -1
     private var beaconCamUpLoc = -1
     private var beaconPhaseLoc = -1
+    private var beaconSinPhase15Loc = -1
     private var beaconBassLoc = -1
     private var beaconBeatLoc = -1
     private var beaconPaletteLoc = -1
@@ -168,6 +170,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     // Dynamic, high-speed flight state dedicated to Stardust Warp (Voyager helm + variable nacelles)
     private var shipPhase = 0f
     private var shipFlowTime = 0f
+    private var starFlowPhase = 0f
     private var shipBass = 0f
     private var shipMid = 0f
     private var shipHigh = 0f
@@ -213,9 +216,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         if (starshipProgram != 0) {
             shipViewProjLoc = GLES30.glGetUniformLocation(starshipProgram, "uViewProj")
             shipModelLoc = GLES30.glGetUniformLocation(starshipProgram, "uModel")
-            shipNacelleAngleLoc = GLES30.glGetUniformLocation(starshipProgram, "uNacelleAngle")
+            shipNacelleCSLoc = GLES30.glGetUniformLocation(starshipProgram, "uNacelleCS")
             shipCamPosLoc = GLES30.glGetUniformLocation(starshipProgram, "uCamPos")
-            shipPhaseLoc = GLES30.glGetUniformLocation(starshipProgram, "uPhase")
+            shipSinPhase15Loc = GLES30.glGetUniformLocation(starshipProgram, "uSinPhase15")
             shipFlowTimeLoc = GLES30.glGetUniformLocation(starshipProgram, "uFlowTime")
             shipBassLoc = GLES30.glGetUniformLocation(starshipProgram, "uBass")
             shipMidLoc = GLES30.glGetUniformLocation(starshipProgram, "uMid")
@@ -223,8 +226,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             shipBeatLoc = GLES30.glGetUniformLocation(starshipProgram, "uBeat")
             shipPaletteLoc = GLES30.glGetUniformLocation(starshipProgram, "uPalette")
         } else {
-            shipViewProjLoc = -1; shipModelLoc = -1; shipNacelleAngleLoc = -1; shipCamPosLoc = -1
-            shipPhaseLoc = -1; shipFlowTimeLoc = -1; shipBassLoc = -1; shipMidLoc = -1
+            shipViewProjLoc = -1; shipModelLoc = -1; shipNacelleCSLoc = -1; shipCamPosLoc = -1
+            shipSinPhase15Loc = -1; shipFlowTimeLoc = -1; shipBassLoc = -1; shipMidLoc = -1
             shipHighLoc = -1; shipBeatLoc = -1; shipPaletteLoc = -1
         }
 
@@ -235,17 +238,17 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         if (warpTrailProgram != 0) {
             trailViewProjLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uViewProj")
             trailModelLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uModel")
-            trailNacelleAngleLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uNacelleAngle")
+            trailNacelleCSLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uNacelleCS")
             trailTurnCurveLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uTurnCurve")
             trailCamPosLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uCamPos")
-            trailPhaseLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uPhase")
+            trailSinPhase15Loc = GLES30.glGetUniformLocation(warpTrailProgram, "uSinPhase15")
             trailFlowTimeLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uFlowTime")
             trailBassLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uBass")
             trailBeatLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uBeat")
             trailPaletteLoc = GLES30.glGetUniformLocation(warpTrailProgram, "uPalette")
         } else {
-            trailViewProjLoc = -1; trailModelLoc = -1; trailNacelleAngleLoc = -1; trailTurnCurveLoc = -1
-            trailCamPosLoc = -1; trailPhaseLoc = -1; trailFlowTimeLoc = -1; trailBassLoc = -1
+            trailViewProjLoc = -1; trailModelLoc = -1; trailNacelleCSLoc = -1; trailTurnCurveLoc = -1
+            trailCamPosLoc = -1; trailSinPhase15Loc = -1; trailFlowTimeLoc = -1; trailBassLoc = -1
             trailBeatLoc = -1; trailPaletteLoc = -1
         }
 
@@ -256,16 +259,17 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         if (beaconProgram != 0) {
             beaconViewProjLoc = GLES30.glGetUniformLocation(beaconProgram, "uViewProj")
             beaconModelLoc = GLES30.glGetUniformLocation(beaconProgram, "uModel")
-            beaconNacelleAngleLoc = GLES30.glGetUniformLocation(beaconProgram, "uNacelleAngle")
+            beaconNacelleCSLoc = GLES30.glGetUniformLocation(beaconProgram, "uNacelleCS")
             beaconCamRightLoc = GLES30.glGetUniformLocation(beaconProgram, "uCamRight")
             beaconCamUpLoc = GLES30.glGetUniformLocation(beaconProgram, "uCamUp")
             beaconPhaseLoc = GLES30.glGetUniformLocation(beaconProgram, "uPhase")
+            beaconSinPhase15Loc = GLES30.glGetUniformLocation(beaconProgram, "uSinPhase15")
             beaconBassLoc = GLES30.glGetUniformLocation(beaconProgram, "uBass")
             beaconBeatLoc = GLES30.glGetUniformLocation(beaconProgram, "uBeat")
             beaconPaletteLoc = GLES30.glGetUniformLocation(beaconProgram, "uPalette")
         } else {
-            beaconViewProjLoc = -1; beaconModelLoc = -1; beaconNacelleAngleLoc = -1
-            beaconCamRightLoc = -1; beaconCamUpLoc = -1; beaconPhaseLoc = -1
+            beaconViewProjLoc = -1; beaconModelLoc = -1; beaconNacelleCSLoc = -1
+            beaconCamRightLoc = -1; beaconCamUpLoc = -1; beaconPhaseLoc = -1; beaconSinPhase15Loc = -1
             beaconBassLoc = -1; beaconBeatLoc = -1; beaconPaletteLoc = -1
         }
         starshipMesh.init()
@@ -342,9 +346,14 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             shipPhase -= 6283.185f
         }
         // ~3x faster exhilarating warp speed at cruise, surging hard on bass & beat drops!
-        shipFlowTime += dt * (0.98f + (shipBass * 0.88f + shipBeat * 0.92f + shipMid * 0.35f).coerceAtMost(1.58f))
-        if (shipFlowTime > 6283.185f) {
-            shipFlowTime -= 6283.185f
+        val flowStep = dt * (0.98f + (shipBass * 0.88f + shipBeat * 0.92f + shipMid * 0.35f).coerceAtMost(1.58f))
+        shipFlowTime += flowStep
+        if (shipFlowTime > 6283.1853f) {
+            shipFlowTime -= 6283.1853f
+        }
+        starFlowPhase += flowStep * 0.48f
+        if (starFlowPhase >= 1f) {
+            starFlowPhase -= floor(starFlowPhase)
         }
         // Variable-geometry pylons smoothly sweep higher (~24 deg cruise -> ~39 deg full warp boost!)
         val targetNacAngle = (0.42f + shipBass * 0.14f + shipBeat * 0.14f + shipMid * 0.05f).coerceIn(0.40f, 0.68f)
@@ -462,9 +471,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             warpFwdX = sfx; warpFwdY = sfy; warpFwdZ = sfz
 
             // Dynamic orbiting chase camera swinging smoothly around the aft hemisphere
-            val camAz = 0.28f * sin(t * 0.16f + 0.4f) + 0.10f * cos(t * 0.31f)
-            val camEl = 0.15f + 0.16f * sin(t * 0.20f + 1.0f) - 0.05f * sin(t * 0.09f)
-            val camDist = 5.05f - 0.22f * sin(t * 0.29f)
+            val camAz = 0.52f * sin(t * 0.16f + 0.4f) + 0.18f * cos(t * 0.29f)
+            val camEl = 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
+            val camDist = 5.05f - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
 
             val ox = sin(camAz) * cos(camEl) * camDist
             val oy = sin(camEl) * camDist
@@ -480,9 +489,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             camPosZ = headRotMatrix[2] * ox + headRotMatrix[6] * oy + headRotMatrix[10] * oz
 
             // Lead aim smoothly across frame so Voyager weaves dynamically instead of staying dead-center
-            val lx = -0.62f * sin(t * 0.22f) - sin(camAz) * 0.14f
-            val ly = -0.16f * sin(t * 0.17f + 0.9f) + 0.06f
-            val lz = 0.34f
+            val lx = -0.82f * sin(t * 0.22f) - sin(camAz) * 0.20f
+            val ly = -0.22f * sin(t * 0.17f + 0.9f) + 0.08f
+            val lz = 0.38f
             val targetX = headRotMatrix[0] * lx + headRotMatrix[4] * ly + headRotMatrix[8] * lz
             val targetY = headRotMatrix[1] * lx + headRotMatrix[5] * ly + headRotMatrix[9] * lz
             val targetZ = headRotMatrix[2] * lx + headRotMatrix[6] * ly + headRotMatrix[10] * lz
@@ -585,6 +594,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             if (u.uWarpUp >= 0) GLES30.glUniform3f(u.uWarpUp, warpUpX, warpUpY, warpUpZ)
             if (u.uWarpFwd >= 0) GLES30.glUniform3f(u.uWarpFwd, warpFwdX, warpFwdY, warpFwdZ)
             if (u.uFovScale >= 0) GLES30.glUniform1f(u.uFovScale, fovScale)
+            if (u.uStarFlowPhase >= 0) GLES30.glUniform1f(u.uStarFlowPhase, starFlowPhase)
             if (u.uShockRings >= 0) GLES30.glUniform4fv(u.uShockRings, MAX_SHOCK_RINGS, shockRingData, 0)
         }
 
@@ -615,6 +625,10 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         bass: Float, mid: Float, high: Float, beat: Float,
         palette: FloatArray
     ) {
+        val nacCos = cos(nacelleAngleRad)
+        val nacSin = sin(nacelleAngleRad)
+        val sinPhase15 = sin(shipPhase * 1.5f)
+
         // Pass A: Opaque 3D Starship hull (depth write + backface culling!)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
@@ -627,9 +641,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glUseProgram(starshipProgram)
         if (shipViewProjLoc >= 0) GLES30.glUniformMatrix4fv(shipViewProjLoc, 1, false, viewProjMatrix, 0)
         if (shipModelLoc >= 0) GLES30.glUniformMatrix4fv(shipModelLoc, 1, false, shipModelMatrix, 0)
-        if (shipNacelleAngleLoc >= 0) GLES30.glUniform1f(shipNacelleAngleLoc, nacelleAngleRad)
+        if (shipNacelleCSLoc >= 0) GLES30.glUniform2f(shipNacelleCSLoc, nacCos, nacSin)
         if (shipCamPosLoc >= 0) GLES30.glUniform3f(shipCamPosLoc, camPosX, camPosY, camPosZ)
-        if (shipPhaseLoc >= 0) GLES30.glUniform1f(shipPhaseLoc, shipPhase)
+        if (shipSinPhase15Loc >= 0) GLES30.glUniform1f(shipSinPhase15Loc, sinPhase15)
         if (shipFlowTimeLoc >= 0) GLES30.glUniform1f(shipFlowTimeLoc, flowTime)
         if (shipBassLoc >= 0) GLES30.glUniform1f(shipBassLoc, bass)
         if (shipMidLoc >= 0) GLES30.glUniform1f(shipMidLoc, mid)
@@ -647,10 +661,10 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glUseProgram(warpTrailProgram)
         if (trailViewProjLoc >= 0) GLES30.glUniformMatrix4fv(trailViewProjLoc, 1, false, viewProjMatrix, 0)
         if (trailModelLoc >= 0) GLES30.glUniformMatrix4fv(trailModelLoc, 1, false, shipModelMatrix, 0)
-        if (trailNacelleAngleLoc >= 0) GLES30.glUniform1f(trailNacelleAngleLoc, nacelleAngleRad)
+        if (trailNacelleCSLoc >= 0) GLES30.glUniform2f(trailNacelleCSLoc, nacCos, nacSin)
         if (trailTurnCurveLoc >= 0) GLES30.glUniform2f(trailTurnCurveLoc, turnCurveX, turnCurveY)
         if (trailCamPosLoc >= 0) GLES30.glUniform3f(trailCamPosLoc, camPosX, camPosY, camPosZ)
-        if (trailPhaseLoc >= 0) GLES30.glUniform1f(trailPhaseLoc, shipPhase)
+        if (trailSinPhase15Loc >= 0) GLES30.glUniform1f(trailSinPhase15Loc, sinPhase15)
         if (trailFlowTimeLoc >= 0) GLES30.glUniform1f(trailFlowTimeLoc, flowTime)
         if (trailBassLoc >= 0) GLES30.glUniform1f(trailBassLoc, bass)
         if (trailBeatLoc >= 0) GLES30.glUniform1f(trailBeatLoc, beat)
@@ -661,10 +675,11 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glUseProgram(beaconProgram)
         if (beaconViewProjLoc >= 0) GLES30.glUniformMatrix4fv(beaconViewProjLoc, 1, false, viewProjMatrix, 0)
         if (beaconModelLoc >= 0) GLES30.glUniformMatrix4fv(beaconModelLoc, 1, false, shipModelMatrix, 0)
-        if (beaconNacelleAngleLoc >= 0) GLES30.glUniform1f(beaconNacelleAngleLoc, nacelleAngleRad)
+        if (beaconNacelleCSLoc >= 0) GLES30.glUniform2f(beaconNacelleCSLoc, nacCos, nacSin)
         if (beaconCamRightLoc >= 0) GLES30.glUniform3f(beaconCamRightLoc, rightX, rightY, rightZ)
         if (beaconCamUpLoc >= 0) GLES30.glUniform3f(beaconCamUpLoc, upX, upY, upZ)
         if (beaconPhaseLoc >= 0) GLES30.glUniform1f(beaconPhaseLoc, shipPhase)
+        if (beaconSinPhase15Loc >= 0) GLES30.glUniform1f(beaconSinPhase15Loc, sinPhase15)
         if (beaconBassLoc >= 0) GLES30.glUniform1f(beaconBassLoc, bass)
         if (beaconBeatLoc >= 0) GLES30.glUniform1f(beaconBeatLoc, beat)
         if (beaconPaletteLoc >= 0) GLES30.glUniform3fv(beaconPaletteLoc, 4, palette, 0)

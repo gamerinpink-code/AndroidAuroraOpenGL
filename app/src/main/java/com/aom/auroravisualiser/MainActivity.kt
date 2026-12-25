@@ -9,6 +9,7 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.opengl.GLSurfaceView
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -30,6 +31,9 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.aom.auroravisualiser.audio.AudioEngine
 import com.aom.auroravisualiser.gl.AuroraGLSurfaceView
 import com.aom.auroravisualiser.gl.Presets
@@ -245,6 +249,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
             addView(glView, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -274,12 +279,29 @@ class MainActivity : AppCompatActivity() {
             ))
         }
         setContentView(root)
+        hideSystemBars()
 
         NowPlayingBus.listener = nowPlayingListener
         NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
 
         applySelection(showBanner = false)
         ensurePermissions()
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        window.decorView.setBackgroundColor(Color.BLACK)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     private fun hasRecordAudioPermission(): Boolean {
@@ -562,6 +584,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemBars()
+        }
         // Safety net for Android TV ROMs if a system permission screen closes without expected ordering
         if (hasFocus && !splashDone) {
             if (permissionDialogActive && pausedForPermission) {
@@ -684,6 +709,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemBars()
         isActivityResumed = true
         glView.onResume()
 

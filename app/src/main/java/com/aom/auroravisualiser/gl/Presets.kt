@@ -488,7 +488,7 @@ object Presets {
         out vec4 fragColor;
         uniform vec2 uResolution;
         uniform float uPhase;
-        uniform float uFlowTime;
+        uniform float uStarFlowPhase;
         uniform float uBass, uMid, uHigh, uBeat;
         uniform vec3 uPalette[4];
         uniform vec3 uCamRight;
@@ -557,7 +557,7 @@ object Presets {
             // 5 high-velocity warp layers (same v13 speed, ~29% lower fullscreen GPU cost)
             for (int layer = 0; layer < 5; layer++) {
                 float fl = float(layer);
-                float depth = fract(fl * 0.20 + uFlowTime * 0.48);
+                float depth = fract(fl * 0.20 + uStarFlowPhase);
                 float zScale = mix(19.0, 1.05, depth);
                 float fade = smoothstep(0.0, 0.14, depth) * (1.0 - smoothstep(0.84, 1.0, depth));
 
@@ -597,7 +597,7 @@ object Presets {
 
         uniform mat4 uViewProj;
         uniform mat4 uModel;
-        uniform float uNacelleAngle;
+        uniform vec2 uNacelleCS;
 
         out vec3 vLocalPos;
         out vec3 vLocalNorm;
@@ -610,8 +610,8 @@ object Presets {
             vec3 p = aPos;
             vec3 n = aNormal;
             float part = floor(aPartId + 0.5);
-            float c = cos(uNacelleAngle);
-            float sn = sin(uNacelleAngle);
+            float c = uNacelleCS.x;
+            float sn = uNacelleCS.y;
             float s = (aPos.x >= 0.0) ? 1.0 : -1.0;
 
             if (abs(part - 6.0) < 0.2) {
@@ -654,9 +654,9 @@ object Presets {
         out vec4 fragColor;
 
         uniform vec3 uCamPos;
-        uniform float uPhase;
+        uniform float uSinPhase15;
         uniform float uFlowTime;
-        uniform float uNacelleAngle;
+        uniform vec2 uNacelleCS;
         uniform float uBass, uMid, uHigh, uBeat;
         uniform vec3 uPalette[4];
 
@@ -685,8 +685,7 @@ object Presets {
             vec3 symP = vec3(abs(p.x), p.y, p.z);
             float part = floor(vPartId + 0.5);
 
-            vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * sin(uPhase * 1.5));
-            vec3 bussardCol = mix(vec3(1.0, 0.28, 0.10), uPalette[3], 0.28);
+            vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * uSinPhase15);
 
             // Procedural Starfleet Aztec metallic hull paneling (seam-free 3D coordinates!)
             float hullAztec = 1.0;
@@ -697,7 +696,7 @@ object Presets {
                 float ringLine = smoothstep(0.91, 0.98, abs(fract(sPolar.y) - 0.5) * 2.0);
                 float seamAng = smoothstep(0.93, 0.99, abs(fract(sPolar.x) - 0.5) * 2.0);
                 hullAztec = mix(0.84, 1.13, panel) * (1.0 - max(ringLine, seamAng * 0.65) * 0.14);
-            } else {
+            } else if (abs(part - 5.0) > 0.2 && abs(part - 8.0) > 0.2 && abs(part - 9.0) > 0.2) {
                 vec2 axialUv = vec2(p.z * 10.5, atan(p.y, p.x) * 4.5);
                 float panel = hash21(floor(axialUv));
                 float seamZ = smoothstep(0.92, 0.98, abs(fract(axialUv.x) - 0.5) * 2.0);
@@ -732,16 +731,20 @@ object Presets {
             float fresnel = fr * fr * fr;
 
             // Dynamic nacelle plasma bounce moves accurately with the variable-geometry pylons!
-            float nacDx = 0.43 * (cos(uNacelleAngle) - 1.0);
-            float nacDy = 0.43 * sin(uNacelleAngle);
+            float nacDx = 0.43 * (uNacelleCS.x - 1.0);
+            float nacDy = 0.43 * uNacelleCS.y;
             vec3 pivSym = vec3(abs(vPivPos.x), vPivPos.y, vPivPos.z);
             vec3 nacCenter = vec3(0.68 + nacDx, -0.02 + nacDy, -0.88);
             float dNacLight = length(pivSym - nacCenter);
-            float plasmaBounce = exp(-dNacLight * 2.05) * (0.72 + uBass * 0.46 + uBeat * 0.62);
+            float plasmaBounce = (dNacLight < 2.2)
+                ? exp(-dNacLight * 2.05) * (0.72 + uBass * 0.46 + uBeat * 0.62)
+                : 0.0;
 
             // Subtle blue deflector bounce on the saucer chin underside
             float dDefLight = length(vPivPos - vec3(0.0, -0.05, 0.49));
-            float defBounce = exp(-dDefLight * 3.1) * step(vPivPos.y, 0.22) * (0.35 + uBass * 0.25);
+            float defBounce = (vPivPos.y <= 0.22 && dDefLight < 1.5)
+                ? exp(-dDefLight * 3.1) * (0.35 + uBass * 0.25)
+                : 0.0;
 
             vec3 litCol = baseHull * (0.11 + keyDiff * 0.80 + fillDiff) * ao
                         + enginePlasmaCol * baseHull * plasmaBounce * 0.88
@@ -837,6 +840,7 @@ object Presets {
             }
             // Part 8: Compact front Bussard ramscoop collector domes
             else if (abs(part - 8.0) < 0.2) {
+                vec3 bussardCol = mix(vec3(1.0, 0.28, 0.10), uPalette[3], 0.28);
                 float frontFactor = smoothstep(-0.22, 0.52, nLoc.z);
                 float swirl = 0.82 + 0.18 * sin(atan(p.y + 0.02, symP.x - 0.68) * 5.0 - uFlowTime * 9.0);
                 litCol *= 0.30;
@@ -866,7 +870,7 @@ object Presets {
         uniform mat4 uViewProj;
         uniform mat4 uModel;
         uniform vec3 uCamPos;
-        uniform float uNacelleAngle;
+        uniform vec2 uNacelleCS;
         uniform vec2 uTurnCurve; // curved wake bend in ship-local XY opposite turn rate
         uniform float uBass, uBeat;
 
@@ -885,8 +889,8 @@ object Presets {
             if (type < 1.5) {
                 // Keep nacelle plasma ribbons & slipstream wisps locked to the pivoted Intrepid nacelles!
                 float signX = (anchor.x >= 0.0) ? 1.0 : -1.0;
-                anchor.x += signX * 0.43 * (cos(uNacelleAngle) - 1.0);
-                anchor.y += 0.43 * sin(uNacelleAngle);
+                anchor.x += signX * 0.43 * (uNacelleCS.x - 1.0);
+                anchor.y += 0.43 * uNacelleCS.y;
             }
 
             float stretch = (type < 0.5) ? (1.0 + uBass * 0.14 + uBeat * 0.10)
@@ -928,7 +932,7 @@ object Presets {
 
         out vec4 fragColor;
 
-        uniform highp float uPhase;
+        uniform float uSinPhase15;
         uniform highp float uFlowTime;
         uniform highp float uBass, uBeat;
         uniform vec3 uPalette[4];
@@ -960,8 +964,7 @@ object Presets {
             float haloBase = max(1.0 - dist * 1.12, 0.0);
             float halo = (haloBase * haloBase) * (0.45 + uBass * 0.26 + shockPulse * 0.44);
 
-            highp float phaseArg = uPhase * 1.5;
-            vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * sin(phaseArg));
+            vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * uSinPhase15);
             vec3 coreCol;
             vec3 haloCol;
             float gain;
@@ -992,7 +995,7 @@ object Presets {
 
         uniform mat4 uViewProj;
         uniform mat4 uModel;
-        uniform float uNacelleAngle;
+        uniform vec2 uNacelleCS;
         uniform vec3 uCamRight;
         uniform vec3 uCamUp;
         uniform float uBass, uBeat;
@@ -1005,8 +1008,8 @@ object Presets {
             float scale = aMeta.x;
             if (aMeta.y > 2.5) {
                 float signX = (localCenter.x >= 0.0) ? 1.0 : -1.0;
-                localCenter.x += signX * 0.43 * (cos(uNacelleAngle) - 1.0);
-                localCenter.y += 0.43 * sin(uNacelleAngle);
+                localCenter.x += signX * 0.43 * (uNacelleCS.x - 1.0);
+                localCenter.y += 0.43 * uNacelleCS.y;
                 scale *= (1.0 + uBass * 0.16 + uBeat * 0.20);
             } else if (aMeta.y > 1.5) {
                 scale *= (1.0 + uBeat * 0.10);
@@ -1028,6 +1031,7 @@ object Presets {
         out vec4 fragColor;
 
         uniform float uPhase;
+        uniform float uSinPhase15;
         uniform float uBass, uBeat;
         uniform vec3 uPalette[4];
 
@@ -1051,7 +1055,7 @@ object Presets {
                 tint = vec3(0.95, 0.98, 1.0);
                 amp = whiteStrobe;
             } else {
-                vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * sin(uPhase * 1.5));
+                vec3 enginePlasmaCol = mix(uPalette[1], vec3(0.32, 0.80, 1.0), 0.48 + 0.14 * uSinPhase15);
                 tint = mix(enginePlasmaCol, vec3(1.0, 0.98, 1.0), 0.62);
                 amp = 0.98 + uBass * 0.48 + uBeat * 0.65;
             }

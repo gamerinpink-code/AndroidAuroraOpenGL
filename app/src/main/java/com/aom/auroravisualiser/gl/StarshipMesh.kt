@@ -301,8 +301,8 @@ class StarshipMesh {
 
         // 0. Primary elongated Intrepid-class arrowhead/teardrop saucer (z = -0.24 .. +1.64)
         // Mirrors saucerHalfW(z) inside STARSHIP_FRAGMENT_SHADER so windows & phasers hug the exact rim.
-        val saucerSteps = 30
-        val saucerSeg = 44
+        val saucerSteps = 22
+        val saucerSeg = 32
         val saucerRings = List(saucerSteps) { k ->
             val u = k.toFloat() / (saucerSteps - 1)
             val z = -0.24f + u * 1.88f
@@ -378,7 +378,8 @@ class StarshipMesh {
         addLoft(spineRings, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 3f)
 
         // 4. Secondary engineering hull (wide teardrop front tapering up to beveled shuttlebay fantail)
-        val engSteps = 24
+        val engSteps = 16
+        val engSeg = 22
         val engRings = List(engSteps) { k ->
             val u = k.toFloat() / (engSteps - 1)
             val z = -1.08f + u * 1.56f
@@ -396,8 +397,8 @@ class StarshipMesh {
             val yTop = 0.085f + 0.055f * u.pow(0.55f)
             val cy = 0.5f * (yTop + yBot)
             val hh = max(0.036f, 0.5f * (yTop - yBot))
-            List(28) { j ->
-                val (sx0, sy0) = superellipse((j / 28f) * twoPi, rx, hh, 2.65f)
+            List(engSeg) { j ->
+                val (sx0, sy0) = superellipse((j.toFloat() / engSeg) * twoPi, rx, hh, 2.65f)
                 val sx = if (sy0 < 0f) sx0 * (1f - 0.15f * (-sy0 / hh)) else sx0
                 Vec3(sx, cy + sy0, z)
             }
@@ -463,9 +464,11 @@ class StarshipMesh {
         }
 
         // 7. Twin compact beveled Intrepid-class warp nacelles (z = -1.36 .. -0.42, clear aft of saucer!)
+        val nacelleSteps = 12
+        val nacelleSeg = 18
         for (mirror in listOf(false, true)) {
-            val rings = List(16) { k ->
-                val t = k / 15f
+            val rings = List(nacelleSteps) { k ->
+                val t = k.toFloat() / (nacelleSteps - 1)
                 val z = -1.36f + t * 0.94f
                 var taperX = 0.70f + 0.30f * t.pow(0.50f)
                 var taperY = 0.66f + 0.34f * t.pow(0.56f)
@@ -476,8 +479,8 @@ class StarshipMesh {
                 }
                 val rx = 0.092f * taperX
                 val ry = 0.072f * taperY
-                List(24) { j ->
-                    val (sx0, sy) = superellipse((j / 24f) * twoPi, rx, ry, 4.0f)
+                List(nacelleSeg) { j ->
+                    val (sx0, sy) = superellipse((j.toFloat() / nacelleSeg) * twoPi, rx, ry, 4.0f)
                     val sx = if (sy > 0f) sx0 * 0.86f else sx0
                     Vec3(0.68f + sx, NACELLE_HINGE_Y + sy, z)
                 }
@@ -487,7 +490,7 @@ class StarshipMesh {
 
         // 8. Twin compact front Bussard collector domes
         for (sxSign in listOf(1f, -1f)) {
-            addEllipsoid(0.68f * sxSign, NACELLE_HINGE_Y, -0.43f, 0.086f, 0.068f, 0.125f, 18, 10, 8f)
+            addEllipsoid(0.68f * sxSign, NACELLE_HINGE_Y, -0.43f, 0.086f, 0.068f, 0.125f, 14, 8, 8f)
         }
 
         // 9. Twin aft warp plasma exhaust vents (8 mm clear of aft cap at z = -1.36)
