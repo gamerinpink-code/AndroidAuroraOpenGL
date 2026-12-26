@@ -5,15 +5,16 @@ import android.os.SystemClock
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
- * Patched AudioEngine for AuroraVisualiser (AndroidAuroraOpenGL_DropIn_v29).
+ * AudioEngine for AuroraVisualiser.
  *
- * Fixes:
- * 1. Gates silence timeout in pollIfNeeded() so NO AUDIO DETECTED does not trigger
- *    before Visualizer is started (e.g., while permission dialogs are open on first run).
- * 2. Adds a 1000ms grace period on start() so initial zero-filled buffers do not
- *    prematurely trip the no-audio banner.
+ * Preserves full compatibility with MainActivity and AuroraGLRenderer while fixing:
+ * 1. First-run NO AUDIO DETECTED banner: gates silence detection behind visualizer != null
+ *    so permission dialogs do not trigger false silence.
+ * 2. Adds a 1000ms grace period on start() so initial zero-filled Visualizer buffers
+ *    do not prematurely trip the no-audio banner.
  */
 class AudioEngine {
 
@@ -23,6 +24,18 @@ class AudioEngine {
     private var lastTickNs: Long = System.nanoTime()
     private var lastActiveAudioMs: Long = SystemClock.elapsedRealtime()
     private val silenceTimeoutMs: Long = 2800L
+
+    var gain: Float = 1.0f
+        set(value) {
+            field = value.coerceIn(0.1f, 3.0f)
+        }
+
+    var statusText: String = "Idle"
+
+    var onNoAudioStateChanged: ((Boolean) -> Unit)? = null
+
+    val waveformBuffer: ByteArray = ByteArray(256) { 128.toByte() }
+    val fftBuffer: ByteArray = ByteArray(256)
 
     var isNoAudio: Boolean = false
         private set
@@ -56,6 +69,7 @@ class AudioEngine {
         stop()
         // Grace period so initial zero-filled Visualizer buffers don't trip the banner.
         lastActiveAudioMs = SystemClock.elapsedRealtime() + 1000L
+        statusText = "Listening"
         setNoAudioState(false)
 
         try {
@@ -87,6 +101,7 @@ class AudioEngine {
         } catch (_: Throwable) {
             visualizer = null
             callbackActive = false
+            statusText = "Audio Unavailable"
         }
     }
 
@@ -136,14 +151,21 @@ class AudioEngine {
     }
 
     private fun ingestWaveform(waveform: ByteArray) {
+        val copyLen = min(waveformBuffer.size, waveform.size)
+        for (i in 0 until copyLen) {
+            val centered = ((waveform[i].toInt() and 0xFF) - 128) * gain
+            waveformBuffer[i] = (centered + 128f).coerceIn(0f, 255f).toInt().toByte()
+        }
+
         var sumSq = 0.0
         for (b in waveform) {
             val centered = ((b.toInt() and 0xFF) - 128) / 128.0
             sumSq += centered * centered
         }
-        val rms = kotlin.math.sqrt(sumSq / max(1, waveform.size)).toFloat()
+        val rms = sqrt(sumSq / max(1, waveform.size)).toFloat() * gain
         if (rms > 0.012f) {
             lastActiveAudioMs = SystemClock.elapsedRealtime()
+            if (statusText != "Active") statusText = "Active"
             if (isNoAudio) setNoAudioState(false)
         }
     }
@@ -151,6 +173,14 @@ class AudioEngine {
     private fun ingestFft(fft: ByteArray) {
         if (fft.size < 4) return
         val bins = fft.size / 2
+
+        val fftCopyLen = min(fftBuffer.size, bins)
+        for (i in 0 until fftCopyLen) {
+            val re = fft[i * 2].toFloat()
+            val im = fft[i * 2 + 1].toFloat()
+            val mag = (hypot(re, im) * gain).coerceIn(0f, 255f)
+            fftBuffer[i] = mag.toInt().toByte()
+        }
 
         fun bandAvg(startBin: Int, endBin: Int): Float {
             val s = max(1, startBin)
@@ -164,7 +194,7 @@ class AudioEngine {
                 acc += hypot(re, im)
                 count++
             }
-            return if (count > 0) (acc / count) / 128f else 0f
+            return if (count > 0) ((acc / count) / 128f) * gain else 0f
         }
 
         val rawBass = bandAvg(1, bins / 8).coerceIn(0f, 1.5f)
@@ -183,6 +213,7 @@ class AudioEngine {
 
         if (energy > 0.025f) {
             lastActiveAudioMs = SystemClock.elapsedRealtime()
+            if (statusText != "Active") statusText = "Active"
             if (isNoAudio) setNoAudioState(false)
         }
     }
@@ -190,6 +221,8 @@ class AudioEngine {
     private fun setNoAudioState(noAudio: Boolean) {
         if (isNoAudio == noAudio) return
         isNoAudio = noAudio
+        if (noAudio) statusText = "No Audio"
+        onNoAudioStateChanged?.invoke(noAudio)
         onNoAudioChanged?.invoke(noAudio)
     }
 }
