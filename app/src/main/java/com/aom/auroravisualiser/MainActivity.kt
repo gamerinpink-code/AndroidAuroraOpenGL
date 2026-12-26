@@ -175,11 +175,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun defaultPaletteFor(idx: Int): Int =
+        if (idx == Presets.NEON_CITY_PRESET_INDEX) Presets.NEON_CITY_DEFAULT_PALETTE_INDEX else 0
+
     private val slideshowRunnable = object : Runnable {
         override fun run() {
             if (slideshowEnabled) {
                 presetIdx = (presetIdx + 1) % Presets.ALL.size
-                paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
+                paletteIdx = prefs.getInt("palette_for_$presetIdx", defaultPaletteFor(presetIdx)).coerceIn(0, Presets.PALETTES.lastIndex)
                 applySelection(showBanner = true)
                 mainHandler.postDelayed(this, slideshowIntervalMs)
             }
@@ -198,8 +201,14 @@ class MainActivity : AppCompatActivity() {
         lastInputWasTouch = !isTelevisionDevice()
         setupTouchControls()
 
+        if (!prefs.getBoolean("neon_city_v29_default_palette", false)) {
+            prefs.edit()
+                .putInt("palette_for_${Presets.NEON_CITY_PRESET_INDEX}", Presets.NEON_CITY_DEFAULT_PALETTE_INDEX)
+                .putBoolean("neon_city_v29_default_palette", true)
+                .apply()
+        }
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
-        paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
+        paletteIdx = prefs.getInt("palette_for_$presetIdx", defaultPaletteFor(presetIdx)).coerceIn(0, Presets.PALETTES.lastIndex)
         val savedGain = prefs.getFloat("audio_gain", 0.6f)
         gainValue = savedGain.coerceIn(0.2f, 1.6f)
         if (savedGain != gainValue) {
@@ -796,13 +805,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun nextPreset() {
         presetIdx = (presetIdx + 1) % Presets.ALL.size
-        paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
+        paletteIdx = prefs.getInt("palette_for_$presetIdx", defaultPaletteFor(presetIdx)).coerceIn(0, Presets.PALETTES.lastIndex)
         applySelection(showBanner = true)
     }
 
     private fun prevPreset() {
         presetIdx = (presetIdx - 1 + Presets.ALL.size) % Presets.ALL.size
-        paletteIdx = prefs.getInt("palette_for_$presetIdx", 0).coerceIn(0, Presets.PALETTES.lastIndex)
+        paletteIdx = prefs.getInt("palette_for_$presetIdx", defaultPaletteFor(presetIdx)).coerceIn(0, Presets.PALETTES.lastIndex)
         applySelection(showBanner = true)
     }
 

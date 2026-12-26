@@ -17,6 +17,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     companion object {
         private const val FIREFLY_PRESET_INDEX = 3
         private const val STARDUST_PRESET_INDEX = 4
+        private const val NEON_CITY_PRESET_INDEX = Presets.NEON_CITY_PRESET_INDEX
         private const val FIREFLY_COUNT = 165
         private const val FIREFLY_TRAIL_STEPS = 8
         private const val TOTAL_FIREFLY_POINTS = FIREFLY_COUNT * FIREFLY_TRAIL_STEPS
@@ -120,6 +121,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
     // Native 3D Starship GLES 3.0 programs & mesh (Stardust Warp preset)
     private val starshipMesh = StarshipMesh()
+    // Native 3D baked Neon City renderer (Neon City preset v29)
+    private val neonCityRenderer = NeonCityRenderer()
 
     fun setStarship(index: Int) {
         starshipIndex = index.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)
@@ -313,6 +316,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         }
         starshipMesh.init()
         starshipDecalTex = runCatching { StarshipDecalAtlas.createAtlasTexture() }.getOrElse { buildDecalAtlasTexture() }
+        neonCityRenderer.init()
 
         val vboIds = IntArray(1)
         GLES30.glGenBuffers(1, vboIds, 0)
@@ -421,6 +425,21 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         nacelleAngleRad += (targetNacAngle - nacelleAngleRad) * (dt * 3.2f).coerceIn(0f, 1f)
 
         val presetIdx = activePresetIndex.coerceIn(0, programs.lastIndex)
+        if (presetIdx == NEON_CITY_PRESET_INDEX) {
+            val palette = Presets.PALETTES[activePaletteIndex.coerceIn(0, Presets.PALETTES.lastIndex)].colors
+            neonCityRenderer.draw(
+                viewW = width.toInt().coerceAtLeast(1),
+                viewH = height.toInt().coerceAtLeast(1),
+                dt = dt,
+                timeSec = flowTime,
+                bass = bass,
+                mid = mid,
+                high = high,
+                beat = beat,
+                palette = palette
+            )
+            return
+        }
         val program = programs[presetIdx]
         if (program == 0) return
 

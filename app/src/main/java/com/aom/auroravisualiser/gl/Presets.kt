@@ -83,8 +83,12 @@ object Presets {
         ColorPalette("Hyper Berry",     floatArrayOf(0.03f,0.00f,0.02f, 1.00f,0.12f,0.45f, 0.68f,0.08f,0.92f, 1.00f,0.45f,0.28f)),
         ColorPalette("Glacier Mist",    floatArrayOf(0.00f,0.02f,0.03f, 0.45f,0.95f,1.00f, 0.78f,0.92f,1.00f, 0.18f,0.58f,0.92f)),
         ColorPalette("Sunset Blvd",     floatArrayOf(0.03f,0.00f,0.02f, 1.00f,0.32f,0.22f, 1.00f,0.68f,0.12f, 0.72f,0.15f,0.78f)),
-        ColorPalette("Biolume Sea",     floatArrayOf(0.00f,0.01f,0.03f, 0.00f,0.98f,0.92f, 0.12f,0.48f,1.00f, 0.42f,0.95f,0.68f))
+        ColorPalette("Biolume Sea",     floatArrayOf(0.00f,0.01f,0.03f, 0.00f,0.98f,0.92f, 0.12f,0.48f,1.00f, 0.42f,0.95f,0.68f)),
+        ColorPalette("Midnight City",   floatArrayOf(0.01f,0.015f,0.03f, 0.25f,0.72f,1.00f, 1.00f,0.72f,0.34f, 1.00f,0.22f,0.28f))
     )
+
+    const val NEON_CITY_PRESET_INDEX = 9
+    const val NEON_CITY_DEFAULT_PALETTE_INDEX = 32
 
     // 10 presets (reverted cleanly to v4 baseline)
     val ALL = listOf(
