@@ -137,6 +137,14 @@ internal class CityMesh {
         )
         addQuad(
             lists[MAT_SOLID],
+            -CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MAX_Z, 0f, 0f,
+             CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MAX_Z, 1f, 0f,
+             CityAtlas.MAIN_HALF_W, -0.015f, 76f, 1f, 1f,
+            -CityAtlas.MAIN_HALF_W, -0.015f, 76f, 0f, 1f,
+            0.12f, 0.04f, 0.05f, 1.0f, 0.25f
+        )
+        addQuad(
+            lists[MAT_SOLID],
             -220f, -0.015f, -CityAtlas.CROSS_HALF_W, 0f, 0f,
             CityAtlas.ROAD_MIN_X, -0.015f, -CityAtlas.CROSS_HALF_W, 1f, 0f,
             CityAtlas.ROAD_MIN_X, -0.015f,  CityAtlas.CROSS_HALF_W, 1f, 1f,
