@@ -751,7 +751,7 @@ internal class NeonCityRenderer {
             val coneLen = (3.4f + speedRatio * 3.2f).coerceIn(3.2f, 7.5f)
             val headStreakLen = ((1.8f + c.speed * 0.24f) * blurScale).coerceAtMost(9.5f)
             val tailLen = if (brakeAmt > 0.55f) ((2.0f + c.speed * 0.18f) * blurScale).coerceIn(1.8f, 5.5f)
-            else ((6.5f + c.speed * 0.55f) * blurScale).coerceAtIn(6.0f, 24.0f)
+            else ((6.5f + c.speed * 0.55f) * blurScale).coerceIn(6.0f, 24.0f)
 
             lo = emitFlatQuad(lightArray, lo, cx + fx * (halfL + 0.04f), cz + fz * (halfL + 0.04f), cx + fx * (halfL + 0.04f + coneLen), cz + fz * (halfL + 0.04f + coneLen), rx, rz, halfW * 1.58f, 0.11f, hlR, hlG, hlB, 0.85f, 3f, boundaryFade)
             lo = emitFlatQuad(lightArray, lo, cx + fx * (halfL + 0.08f), cz + fz * (halfL + 0.08f), cx + fx * (halfL + 0.08f + headStreakLen), cz + fz * (halfL + 0.08f + headStreakLen), rx, rz, halfW * 0.96f, 0.40f, hlR, hlG, hlB, 0.98f, 4f, boundaryFade)

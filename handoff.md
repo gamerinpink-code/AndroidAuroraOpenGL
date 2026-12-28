@@ -1,4 +1,4 @@
-# Neon City v33 Handoff
+# Neon City v33.1 Handoff
 
 - **Base repo:** `AndroidAuroraOpenGL.zip` (`HEAD` `938c7eb8` / `finally`, Neon City unchanged in that batch).
 - **Archive:** `AndroidAuroraOpenGL-NeonCity-v32-dropin.zip`
@@ -22,3 +22,4 @@
 ## v33 Hyperlapse Upgrade
 - Lifted traffic speedScale to 3.2x-5.5x with simDt cap 0.18s.
 - Stretched headlight/taillight ribbons (tailLen up to 24m) and flattened vUv.y falloff in TRAFFIC_LIGHT_FS.
+- Fixed `coerceAtIn` typo in `NeonCityRenderer.kt` (`coerceIn(6.0f, 24.0f)`).
