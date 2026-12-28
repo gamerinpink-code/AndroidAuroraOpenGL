@@ -1,4 +1,4 @@
-# Neon City v32 Drop-In Patch
+# Neon City v33 Drop-In Patch (Hyperlapse Trails)
 
 Drop these files over your `AndroidAuroraOpenGL` repo root (preserving paths):
 - `app/src/main/java/com/aom/auroravisualiser/gl/CityAtlas.kt`

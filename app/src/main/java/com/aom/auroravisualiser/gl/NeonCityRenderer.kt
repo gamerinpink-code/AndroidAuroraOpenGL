@@ -297,7 +297,7 @@ internal class NeonCityRenderer {
 
                 vec3 col = vCol;
                 float intensity = 0.0;
-                float blurStretch = 1.0 + uHyper * 0.45;
+                float blurStretch = 1.55 + uHyper * 1.25;
 
                 if (vMode < 3.5) {
                     float coneHalfW = mix(0.54, 1.0, vUv.y);
@@ -316,7 +316,7 @@ internal class NeonCityRenderer {
                     float hx = x - 0.72;
                     float twinCore = exp(-(hx * spread) * (hx * spread));
                     float bulbHot = exp(-(hx * 11.0) * (hx * 11.0)) * exp(-vUv.y * vUv.y * 38.0);
-                    float tail = pow(max(1e-4, 1.0 - vUv.y), 1.75 / blurStretch);
+                    float tail = pow(max(1e-4, 1.0 - vUv.y), 1.15 / blurStretch);
                     vec3 coolMix = mix(uPalette[1], vec3(1.0), 0.82);
                     col = mix(vCol, coolMix, 0.12) + vec3(0.25, 0.25, 0.28) * bulbHot;
                     intensity = (twinCore * tail * 0.92 + bulbHot * 1.12) * vAlpha;
@@ -328,7 +328,7 @@ internal class NeonCityRenderer {
                     float twinStreak = exp(-(tx * spread) * (tx * spread));
                     float lensCore = exp(-(tx * 10.5) * (tx * 10.5)) * exp(-vUv.y * vUv.y * 34.0);
                     float centerStop = exp(-x * x * 18.0) * exp(-vUv.y * vUv.y * 55.0) * brakeFactor * 0.55;
-                    float trailFall = pow(max(1e-4, 1.0 - vUv.y), 1.42 / blurStretch);
+                    float trailFall = pow(max(1e-4, 1.0 - vUv.y), 0.92 / blurStretch);
                     float softHalo = exp(-x * x * 2.6) * trailFall * 0.22;
                     vec3 tailBase = mix(vec3(1.00, 0.15, 0.09), uPalette[3], 0.14);
                     vec3 hotCore = vec3(1.00, 0.44, 0.30);
@@ -746,11 +746,12 @@ internal class NeonCityRenderer {
             val hlR = if (c.warmLamp) 1.00f else 0.76f
             val hlG = if (c.warmLamp) 0.86f else 0.94f
             val hlB = if (c.warmLamp) 0.68f else 1.00f
-            val blurScale = 1.0f + hyperlapseEnv * 0.75f
-            val coneLen = (2.8f + speedRatio * 2.1f).coerceIn(2.6f, 5.1f)
-            val headStreakLen = ((0.65f + c.speed * 0.11f) * blurScale).coerceAtMost(3.4f)
-            val tailLen = if (brakeAmt > 0.45f) ((1.05f + c.speed * 0.12f) * blurScale).coerceIn(0.95f, 2.6f)
-            else ((1.85f + c.speed * 0.20f) * blurScale).coerceIn(1.8f, 6.8f)
+            // Long-exposure hyperlapse ribbons (with soft brake-light clamping so stops still read)
+            val blurScale = 1.35f + hyperlapseEnv * 1.45f
+            val coneLen = (3.4f + speedRatio * 3.2f).coerceIn(3.2f, 7.5f)
+            val headStreakLen = ((1.8f + c.speed * 0.24f) * blurScale).coerceAtMost(9.5f)
+            val tailLen = if (brakeAmt > 0.55f) ((2.0f + c.speed * 0.18f) * blurScale).coerceIn(1.8f, 5.5f)
+            else ((6.5f + c.speed * 0.55f) * blurScale).coerceAtIn(6.0f, 24.0f)
 
             lo = emitFlatQuad(lightArray, lo, cx + fx * (halfL + 0.04f), cz + fz * (halfL + 0.04f), cx + fx * (halfL + 0.04f + coneLen), cz + fz * (halfL + 0.04f + coneLen), rx, rz, halfW * 1.58f, 0.11f, hlR, hlG, hlB, 0.85f, 3f, boundaryFade)
             lo = emitFlatQuad(lightArray, lo, cx + fx * (halfL + 0.08f), cz + fz * (halfL + 0.08f), cx + fx * (halfL + 0.08f + headStreakLen), cz + fz * (halfL + 0.08f + headStreakLen), rx, rz, halfW * 0.96f, 0.40f, hlR, hlG, hlB, 0.98f, 4f, boundaryFade)
@@ -870,8 +871,9 @@ internal class NeonCityRenderer {
         val targetActivity = (bass * 0.45f + mid * 0.25f + beat * 0.20f).coerceIn(0f, 1.4f)
         val envRate = if (targetActivity > hyperlapseEnv) dt * 1.1f else dt * 0.45f
         hyperlapseEnv += (targetActivity - hyperlapseEnv) * envRate.coerceIn(0f, 1f)
-        val speedScale = (1.15f + hyperlapseEnv * 0.55f).coerceIn(1.15f, 1.95f)
-        val simDt = (dt * speedScale).coerceAtMost(0.05f)
+        // Hyperlapse base glide (3.2x - 5.5x) with decoupled simDt cap so motion reads unmistakably
+        val speedScale = (3.2f + hyperlapseEnv * 2.3f).coerceIn(3.2f, 5.5f)
+        val simDt = (dt * speedScale).coerceAtMost(0.18f)
 
         signalTimer = (signalTimer + dt) % 21.0f
         val mainGreen = signalTimer < 9.5f
