@@ -384,7 +384,8 @@ internal class CityMesh {
             floatArrayOf(17.5f, 30.5f, -21.0f, 19.6f, 0.35f, 0.90f, 0.40f)
         )
         for ((bi, br) in bridges.withIndex()) {
-            val (x0, x1, zc, yBase, gEmit, bEmit, rTone) = br
+            val x0 = br[0]; val x1 = br[1]; val zc = br[2]; val yBase = br[3]
+            val gEmit = br[4]; val bEmit = br[5]; val rTone = br[6]
             addBox(lists[MAT_SOLID], x0, yBase, zc - 1.2f, x1, yBase + 2.2f, zc + 1.2f, rTone * 0.22f, gEmit * 0.45f, bEmit * 0.45f, 0f, (bi * 0.31f) % 1f)
             addBox(lists[MAT_SOLID], x0, yBase + 1.5f, zc + 1.22f, x1, yBase + 1.95f, zc + 1.32f, 0.25f, gEmit * 0.95f, bEmit * 0.95f, 0f, (bi * 0.31f) % 1f)
         }
