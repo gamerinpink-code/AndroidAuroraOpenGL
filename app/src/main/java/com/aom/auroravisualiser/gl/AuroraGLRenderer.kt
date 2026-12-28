@@ -632,9 +632,18 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             upY = -r0y * sr + u0y * cr
             upZ = -r0z * sr + u0z * cr
 
-            fovScale = (1.54f - shipBeat * 0.055f - shipBass * 0.035f).coerceIn(1.36f, 1.72f)
-            val fovYDeg = Math.toDegrees(2.0 * atan((0.5 / fovScale).toDouble())).toFloat()
-            val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.5f)
+            val baseFovScale = (1.54f - shipBeat * 0.055f - shipBass * 0.035f).coerceIn(1.36f, 1.72f)
+            val baseFovYDeg = Math.toDegrees(2.0 * atan((0.5 / baseFovScale).toDouble())).toFloat()
+            val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.35f)
+            val fovYDeg = if (aspect < 1.0f) {
+                // Portrait FOV guard: widen vertical FOV so starship nacelles stay inside narrow screens
+                val tanHalfV = tan(Math.toRadians((baseFovYDeg * 0.5).toDouble())) * (1.0f / aspect).coerceAtMost(2.0f)
+                Math.toDegrees(2.0 * atan(tanHalfV)).toFloat().coerceIn(baseFovYDeg, 74f)
+            } else {
+                baseFovYDeg
+            }
+            // Keep background starfield shader perspective matched 1:1 with 3D mesh projection
+            fovScale = (0.5 / tan(Math.toRadians((fovYDeg * 0.5).toDouble()))).toFloat()
 
             Matrix.setLookAtM(
                 viewMatrix, 0,
@@ -821,8 +830,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         beat: Float,
         palette: FloatArray
     ) {
-        val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.5f)
-        val resolutionScale = (height / 1080f).coerceIn(0.6f, 2.2f)
+        val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.35f)
+        val resolutionScale = (min(width, height) / 1080f).coerceIn(0.6f, 2.2f)
 
         val shakeMag = (bass * bass * 0.008f + beat * 0.009f).coerceIn(0f, 0.018f)
         val shakeX = (sin(phase * 31.7f) * 0.65f + cos(phase * 47.3f) * 0.35f) * shakeMag / aspect

@@ -6,7 +6,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.min
+import kotlin.math.tan
 import kotlin.random.Random
 
 /**
@@ -248,7 +250,7 @@ internal class NeonCityRenderer {
             out vec4 fragColor;
 
             void main() {
-                float hazeFade = 1.0 - smoothstep(0.16, 0.94, vFog);
+                float hazeFade = 1.0 - smoothstep(0.18, 0.90, vFog);
                 float vis = vFade * hazeFade;
                 if (vis < 0.015) discard;
 
@@ -306,7 +308,7 @@ internal class NeonCityRenderer {
             out vec4 fragColor;
 
             void main() {
-                float hazeFade = 1.0 - smoothstep(0.16, 0.94, vFog);
+                float hazeFade = 1.0 - smoothstep(0.18, 0.90, vFog);
                 float vis = vFade * hazeFade;
                 if (vis < 0.01) discard;
 
@@ -687,9 +689,16 @@ internal class NeonCityRenderer {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         }
 
-        val aspect = viewW.toFloat() / viewH.toFloat().coerceAtLeast(1f)
+        val aspect = (viewW.toFloat() / viewH.toFloat().coerceAtLeast(1f)).coerceAtLeast(0.35f)
+        val fovYDeg = if (aspect < 1.0f) {
+            // Portrait FOV guard: preserve urban corridor width without excessive vertical distortion
+            val tanHalfV = tan(Math.toRadians((CAM_FOV_DEG * 0.5).toDouble())) * (1.0f / aspect).coerceAtMost(1.85f)
+            Math.toDegrees(2.0 * atan(tanHalfV)).toFloat().coerceIn(CAM_FOV_DEG, 64f)
+        } else {
+            CAM_FOV_DEG
+        }
         Matrix.setLookAtM(viewMat, 0, CAM_EYE_X, CAM_EYE_Y, CAM_EYE_Z, CAM_TGT_X, CAM_TGT_Y, CAM_TGT_Z, 0f, 1f, 0f)
-        Matrix.perspectiveM(projMat, 0, CAM_FOV_DEG, aspect, CAM_NEAR, CAM_FAR)
+        Matrix.perspectiveM(projMat, 0, fovYDeg, aspect, CAM_NEAR, CAM_FAR)
         Matrix.multiplyMM(viewProjMat, 0, projMat, 0, viewMat, 0)
 
         GLES30.glViewport(0, 0, viewW, viewH)
@@ -715,12 +724,18 @@ internal class NeonCityRenderer {
             GLES30.glUniform1i(bakePassModeLoc, pass)
 
             for (r in mesh.ranges) {
+                if (r.count <= 0) continue
                 val texId = when (r.mat) {
                     CityMesh.MAT_GROUND -> tex.roadTex
                     CityMesh.MAT_SLAB -> tex.slabTex
                     CityMesh.MAT_TOWER -> tex.towerTex
                     CityMesh.MAT_DARK -> tex.darkTex
                     CityMesh.MAT_LANDMARK -> tex.landmarkTex
+                    CityMesh.MAT_OFFICE_BAND -> tex.officeBandTex
+                    CityMesh.MAT_RESI_WARM -> tex.resiWarmTex
+                    CityMesh.MAT_BRUTALIST -> tex.brutalistTex
+                    CityMesh.MAT_GLASS_DIAG -> tex.glassDiagTex
+                    CityMesh.MAT_RETAIL_LOW -> tex.retailLowTex
                     else -> 0
                 }
                 if (texId != 0) {
@@ -877,11 +892,11 @@ internal class NeonCityRenderer {
             val hlB = if (c.warmLamp) 0.68f else 1.00f
 
             val coneLen = (2.8f + speedRatio * 2.1f).coerceIn(2.6f, 5.1f)
-            val headStreakLen = (0.55f + c.speed * 0.085f).coerceAtMost(2.05f)
+            val headStreakLen = (0.52f + c.speed * 0.078f).coerceAtMost(1.85f)
             val tailLen = if (brakeAmt > 0.45f) {
                 (0.90f + c.speed * 0.10f).coerceIn(0.85f, 1.55f)
             } else {
-                (1.45f + c.speed * 0.15f).coerceIn(1.45f, 4.15f)
+                (1.40f + c.speed * 0.14f).coerceIn(1.40f, 3.85f)
             }
 
             // Mode 3: Seamless flared low-beam wash on wet asphalt
@@ -1167,7 +1182,7 @@ internal class NeonCityRenderer {
         GLES30.glEnableVertexAttribArray(0)
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, CityMesh.STRIDE_BYTES, 0)
         for (r in mesh.ranges) {
-            if (r.mat == CityMesh.MAT_GROUND) continue
+            if (r.count <= 0 || r.mat == CityMesh.MAT_GROUND) continue
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, r.offset, r.count)
         }
         GLES30.glDisableVertexAttribArray(0)
@@ -1246,7 +1261,7 @@ internal class NeonCityRenderer {
             GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
             GLES30.glUseProgram(pointProg)
             GLES30.glUniformMatrix4fv(ptViewProjLoc, 1, false, viewProjMat, 0)
-            GLES30.glUniform1f(ptScaleLoc, (viewH / 1080f).coerceIn(0.65f, 2.1f))
+            GLES30.glUniform1f(ptScaleLoc, (min(viewW, viewH) / 1080f).coerceIn(0.65f, 2.1f))
 
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pointVbo)
             GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, pointArray.size * 4, pointBuf)

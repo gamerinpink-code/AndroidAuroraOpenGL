@@ -1,11 +1,27 @@
 package com.aom.auroravisualiser.media
 
 object NowPlayingBus {
+    interface MediaCommandHandler {
+        fun togglePlayPause()
+        fun skipNext()
+        fun skipPrevious()
+    }
+
     @Volatile
     var currentTrack: TrackInfo? = null
 
     @Volatile
+    var isPlaying: Boolean = false
+        private set
+
+    @Volatile
     var listener: ((TrackInfo) -> Unit)? = null
+
+    @Volatile
+    var playbackStateListener: ((Boolean) -> Unit)? = null
+
+    @Volatile
+    var commandHandler: MediaCommandHandler? = null
 
     fun publish(track: TrackInfo) {
         val prev = currentTrack
@@ -18,5 +34,35 @@ object NowPlayingBus {
         }
         currentTrack = track
         listener?.invoke(track)
+    }
+
+    fun publishPlaybackState(playing: Boolean) {
+        if (isPlaying == playing) return
+        isPlaying = playing
+        playbackStateListener?.invoke(playing)
+    }
+
+    fun clearCommandHandler(handler: MediaCommandHandler) {
+        if (commandHandler === handler) {
+            commandHandler = null
+        }
+    }
+
+    fun togglePlayPause(): Boolean {
+        val handler = commandHandler ?: return false
+        handler.togglePlayPause()
+        return true
+    }
+
+    fun skipNext(): Boolean {
+        val handler = commandHandler ?: return false
+        handler.skipNext()
+        return true
+    }
+
+    fun skipPrevious(): Boolean {
+        val handler = commandHandler ?: return false
+        handler.skipPrevious()
+        return true
     }
 }

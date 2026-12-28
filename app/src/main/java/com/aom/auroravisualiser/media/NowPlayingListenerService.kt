@@ -16,7 +16,7 @@ import android.service.notification.StatusBarNotification
 import java.net.URL
 import java.util.concurrent.Executors
 
-class NowPlayingListenerService : NotificationListenerService() {
+class NowPlayingListenerService : NotificationListenerService(), NowPlayingBus.MediaCommandHandler {
 
     private var sessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
@@ -33,14 +33,22 @@ class NowPlayingListenerService : NotificationListenerService() {
         }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
+            publishPlaybackState(state)
             if (state?.state == PlaybackState.STATE_PLAYING) {
                 extractAndPublish(activeController?.metadata)
             }
+        }
+
+        override fun onSessionDestroyed() {
+            activeController = null
+            NowPlayingBus.publishPlaybackState(false)
+            rebindActiveSessions()
         }
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        NowPlayingBus.commandHandler = this
         try {
             sessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
             val cn = ComponentName(this, NowPlayingListenerService::class.java)
@@ -51,6 +59,8 @@ class NowPlayingListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        NowPlayingBus.clearCommandHandler(this)
+        NowPlayingBus.publishPlaybackState(false)
         try {
             sessionManager?.removeOnActiveSessionsChangedListener(sessionListener)
             activeController?.unregisterCallback(controllerCallback)
@@ -60,8 +70,61 @@ class NowPlayingListenerService : NotificationListenerService() {
         super.onListenerDisconnected()
     }
 
+    override fun onDestroy() {
+        NowPlayingBus.clearCommandHandler(this)
+        try {
+            sessionManager?.removeOnActiveSessionsChangedListener(sessionListener)
+            activeController?.unregisterCallback(controllerCallback)
+        } catch (_: Exception) {
+        }
+        activeController = null
+        artExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         // Re-check active sessions whenever a media notification updates (Spotify/Kodi/YouTube Music)
+        rebindActiveSessions()
+    }
+
+    override fun togglePlayPause() {
+        mainHandler.post {
+            val controller = resolveController() ?: return@post
+            try {
+                val st = controller.playbackState?.state
+                if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) {
+                    controller.transportControls.pause()
+                    NowPlayingBus.publishPlaybackState(false)
+                } else {
+                    controller.transportControls.play()
+                    NowPlayingBus.publishPlaybackState(true)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun skipNext() {
+        mainHandler.post {
+            val controller = resolveController() ?: return@post
+            try {
+                controller.transportControls.skipToNext()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun skipPrevious() {
+        mainHandler.post {
+            val controller = resolveController() ?: return@post
+            try {
+                controller.transportControls.skipToPrevious()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun rebindActiveSessions() {
         try {
             val cn = ComponentName(this, NowPlayingListenerService::class.java)
             bindBestController(sessionManager?.getActiveSessions(cn))
@@ -69,8 +132,28 @@ class NowPlayingListenerService : NotificationListenerService() {
         }
     }
 
+    private fun resolveController(): MediaController? {
+        activeController?.let { return it }
+        rebindActiveSessions()
+        return activeController
+    }
+
+    private fun publishPlaybackState(state: PlaybackState?) {
+        val s = state?.state
+        val playing = s == PlaybackState.STATE_PLAYING || s == PlaybackState.STATE_BUFFERING
+        NowPlayingBus.publishPlaybackState(playing)
+    }
+
     private fun bindBestController(controllers: List<MediaController>?) {
-        if (controllers.isNullOrEmpty()) return
+        if (controllers.isNullOrEmpty()) {
+            try {
+                activeController?.unregisterCallback(controllerCallback)
+            } catch (_: Exception) {
+            }
+            activeController = null
+            NowPlayingBus.publishPlaybackState(false)
+            return
+        }
         val chosen = controllers.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING
         } ?: controllers.first()
@@ -83,6 +166,7 @@ class NowPlayingListenerService : NotificationListenerService() {
             activeController = chosen
             chosen.registerCallback(controllerCallback, mainHandler)
         }
+        publishPlaybackState(chosen.playbackState)
         extractAndPublish(chosen.metadata)
     }
 

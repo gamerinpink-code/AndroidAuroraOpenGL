@@ -6,15 +6,17 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
- * AudioEngine for AuroraVisualiser.
+ * AudioEngine for AuroraVisualiser (v31).
  *
- * Preserves full compatibility with MainActivity and AuroraGLRenderer while fixing:
- * 1. First-run NO AUDIO DETECTED banner: gates silence detection behind visualizer != null
- *    so permission dialogs do not trigger false silence.
- * 2. Adds a 1000ms grace period on start() so initial zero-filled Visualizer buffers
- *    do not prematurely trip the no-audio banner.
+ * Updates in v31:
+ * 1. Expanded gain range 0.2f..5.0f to lift quiet sources without losing headroom.
+ * 2. Soft-knee tanh compression on waveform, FFT bins, and band energy so high gain
+ *    boosts quiet passages smoothly instead of hard-clipping peaks.
+ * 3. RMS + peak band energy blend (65% RMS / 35% peak) for punchier transient response.
+ * 4. Preserves v30 first-run silence-banner grace period and visualizer != null gating.
  */
 class AudioEngine {
 
@@ -27,7 +29,7 @@ class AudioEngine {
 
     var gain: Float = 1.0f
         set(value) {
-            field = value.coerceIn(0.1f, 3.0f)
+            field = value.coerceIn(0.2f, 5.0f)
         }
 
     var statusText: String = "Idle"
@@ -63,6 +65,11 @@ class AudioEngine {
 
     fun setOnNoAudioChangedListener(listener: ((Boolean) -> Unit)?) {
         onNoAudioChanged = listener
+    }
+
+    private fun softKnee(value: Float, ceiling: Float = 1.45f): Float {
+        if (value <= 0f) return 0f
+        return (tanh((value / ceiling).toDouble()) * ceiling).toFloat()
     }
 
     fun start(audioSessionId: Int = 0) {
@@ -153,8 +160,9 @@ class AudioEngine {
     private fun ingestWaveform(waveform: ByteArray) {
         val copyLen = min(waveformBuffer.size, waveform.size)
         for (i in 0 until copyLen) {
-            val centered = ((waveform[i].toInt() and 0xFF) - 128) * gain
-            waveformBuffer[i] = (centered + 128f).coerceIn(0f, 255f).toInt().toByte()
+            val normalized = (((waveform[i].toInt() and 0xFF) - 128) / 128f) * gain
+            val shaped = tanh(normalized.toDouble()).toFloat()
+            waveformBuffer[i] = (shaped * 127f + 128f).coerceIn(0f, 255f).toInt().toByte()
         }
 
         var sumSq = 0.0
@@ -178,28 +186,36 @@ class AudioEngine {
         for (i in 0 until fftCopyLen) {
             val re = fft[i * 2].toFloat()
             val im = fft[i * 2 + 1].toFloat()
-            val mag = (hypot(re, im) * gain).coerceIn(0f, 255f)
-            fftBuffer[i] = mag.toInt().toByte()
+            val magNorm = (hypot(re, im) * gain) / 255f
+            val shaped = tanh(magNorm.toDouble() * 1.15).toFloat() * 255f
+            fftBuffer[i] = shaped.coerceIn(0f, 255f).toInt().toByte()
         }
 
-        fun bandAvg(startBin: Int, endBin: Int): Float {
+        fun bandEnergy(startBin: Int, endBin: Int): Float {
             val s = max(1, startBin)
             val e = min(bins - 1, endBin)
             if (e < s) return 0f
-            var acc = 0f
+            var sumSq = 0.0
+            var peak = 0f
             var count = 0
             for (i in s..e) {
                 val re = fft[i * 2].toFloat()
                 val im = fft[i * 2 + 1].toFloat()
-                acc += hypot(re, im)
+                val mag = hypot(re, im)
+                sumSq += (mag * mag).toDouble()
+                if (mag > peak) peak = mag
                 count++
             }
-            return if (count > 0) ((acc / count) / 128f) * gain else 0f
+            if (count == 0) return 0f
+            val rms = (sqrt(sumSq / count) / 128.0).toFloat()
+            val peakNorm = peak / 128f
+            val blended = (rms * 0.65f + peakNorm * 0.35f) * gain
+            return softKnee(blended, ceiling = 1.45f)
         }
 
-        val rawBass = bandAvg(1, bins / 8).coerceIn(0f, 1.5f)
-        val rawMid = bandAvg(bins / 8, bins / 2).coerceIn(0f, 1.5f)
-        val rawHigh = bandAvg(bins / 2, bins - 1).coerceIn(0f, 1.5f)
+        val rawBass = bandEnergy(1, bins / 8)
+        val rawMid = bandEnergy(bins / 8, bins / 2)
+        val rawHigh = bandEnergy(bins / 2, bins - 1)
 
         bass = bass * 0.72f + rawBass * 0.28f
         mid = mid * 0.75f + rawMid * 0.25f
@@ -209,7 +225,7 @@ class AudioEngine {
         val energy = bass * 0.65f + mid * 0.25f + high * 0.10f
         val delta = energy - prevEnergy
         prevEnergy = energy
-        beat = if (delta > 0.06f) min(1f, beat * 0.6f + delta * 4.5f) else max(0f, beat * 0.88f)
+        beat = if (delta > 0.055f) min(1f, beat * 0.6f + delta * 4.5f) else max(0f, beat * 0.88f)
 
         if (energy > 0.025f) {
             lastActiveAudioMs = SystemClock.elapsedRealtime()

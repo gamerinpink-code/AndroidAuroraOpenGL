@@ -12,6 +12,7 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
@@ -75,12 +76,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var splashOverlay: SplashOverlayView
     private lateinit var gestureDetector: GestureDetector
 
+    // v31 translucent OLED control panel overlay (touch + TV D-pad friendly)
+    private lateinit var controlBackdrop: FrameLayout
+    private lateinit var controlCard: LinearLayout
+    private lateinit var controlStatusText: TextView
+    private lateinit var controlGainReadout: TextView
+    private lateinit var btnPrevTrack: TextView
+    private lateinit var btnPlayPause: TextView
+    private lateinit var btnNextTrack: TextView
+    private lateinit var btnPrevPreset: TextView
+    private lateinit var btnNextPreset: TextView
+    private lateinit var btnPrevPalette: TextView
+    private lateinit var btnNextPalette: TextView
+    private lateinit var btnGainDown: TextView
+    private lateinit var btnGainUp: TextView
+    private lateinit var btnSlideshow: TextView
+    private lateinit var btnClosePanel: TextView
+    private var controlPanelOpen = false
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("aurora_gl_prefs", MODE_PRIVATE) }
     private var presetIdx = 0
     private var lastTrackKey: String? = null
     private var paletteIdx = 0
-    private var gainValue = 0.6f
+    private var gainValue = 0.8f
     private var slideshowEnabled = false
     private var longPressHandled = false
     private var lastInputWasTouch = false
@@ -112,13 +131,24 @@ class MainActivity : AppCompatActivity() {
     private val postSplashHudHoldMs = 7000L
     private val hudHoldMs = 4500L
     private val hudFadeMs = 600L
+    private val controlPanelAutoHideMs = 8000L
 
-    // Gain steps cycled with short press of OK / Center button or Double Tap
-    private val gainSteps = floatArrayOf(0.2f, 0.3f, 0.4f, 0.6f, 0.8f, 1.0f, 1.3f, 1.6f)
+    // Expanded v31 gain steps up to 5.0x (paired with soft-knee tanh limiting in AudioEngine)
+    private val gainSteps = floatArrayOf(0.2f, 0.4f, 0.6f, 0.8f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 5.0f)
     private val slideshowIntervalMs = 120_000L // 2 minutes
 
     private val nowPlayingListener: (TrackInfo) -> Unit = { track ->
         runOnUiThread { showNowPlayingBanner(track) }
+    }
+
+    private val playbackStateListener: (Boolean) -> Unit = { _ ->
+        runOnUiThread { updateControlPanelState() }
+    }
+
+    private val controlPanelAutoHideRunnable = Runnable {
+        if (controlPanelOpen) {
+            hideControlPanel()
+        }
     }
 
     private val splashDismissRunnable = Runnable {
@@ -183,7 +213,7 @@ class MainActivity : AppCompatActivity() {
             if (slideshowEnabled) {
                 presetIdx = (presetIdx + 1) % Presets.ALL.size
                 paletteIdx = prefs.getInt("palette_for_$presetIdx", defaultPaletteFor(presetIdx)).coerceIn(0, Presets.PALETTES.lastIndex)
-                applySelection(showBanner = true)
+                applySelection(showBanner = !controlPanelOpen)
                 mainHandler.postDelayed(this, slideshowIntervalMs)
             }
         }
@@ -209,8 +239,8 @@ class MainActivity : AppCompatActivity() {
         }
         presetIdx = prefs.getInt("last_preset", 0).coerceIn(0, Presets.ALL.lastIndex)
         paletteIdx = prefs.getInt("palette_for_$presetIdx", defaultPaletteFor(presetIdx)).coerceIn(0, Presets.PALETTES.lastIndex)
-        val savedGain = prefs.getFloat("audio_gain", 0.6f)
-        gainValue = savedGain.coerceIn(0.2f, 1.6f)
+        val savedGain = prefs.getFloat("audio_gain", 0.8f)
+        gainValue = savedGain.coerceIn(0.2f, 5.0f)
         if (savedGain != gainValue) {
             prefs.edit().putFloat("audio_gain", gainValue).apply()
         }
@@ -339,6 +369,9 @@ class MainActivity : AppCompatActivity() {
             ))
         }
 
+        // Build v31 control panel overlay
+        buildControlPanel()
+
         // Lightweight OLED AoM Splash Screen (pure #000000 background + ring + pre-baked glow)
         splashOverlay = SplashOverlayView(this).apply {
             alpha = 1f
@@ -385,6 +418,10 @@ class MainActivity : AppCompatActivity() {
                 val bMargin = if (isTelevisionDevice()) dp(40) else dp(32)
                 setMargins(hMargin, 0, hMargin, bMargin)
             })
+            addView(controlBackdrop, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
             addView(splashOverlay, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -395,10 +432,279 @@ class MainActivity : AppCompatActivity() {
         updateHudLayoutMargins()
 
         NowPlayingBus.listener = nowPlayingListener
+        NowPlayingBus.playbackStateListener = playbackStateListener
         NowPlayingBus.currentTrack?.let { showNowPlayingBanner(it) }
 
         applySelection(showBanner = false)
+        updateControlPanelState()
         ensurePermissions()
+    }
+
+    private fun buildControlPanel() {
+        val isTv = isTelevisionDevice()
+        val padH = if (isTv) dp(22) else dp(16)
+        val padV = if (isTv) dp(18) else dp(14)
+        val rowGap = if (isTv) dp(10) else dp(8)
+
+        controlStatusText = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = if (isTv) 16f else 13.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        controlGainReadout = TextView(this).apply {
+            setTextColor(Color.rgb(130, 232, 255))
+            textSize = if (isTv) 14f else 12.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            maxLines = 1
+        }
+
+        btnPrevTrack = createPanelButton("⏮ Prev") {
+            NowPlayingBus.skipPrevious()
+            resetControlPanelTimer()
+        }
+        btnPlayPause = createPanelButton("⏯ Play") {
+            NowPlayingBus.togglePlayPause()
+            resetControlPanelTimer()
+        }
+        btnNextTrack = createPanelButton("Next ⏭") {
+            NowPlayingBus.skipNext()
+            resetControlPanelTimer()
+        }
+
+        btnPrevPreset = createPanelButton("◀ Preset") {
+            prevPreset(showHud = false)
+            resetControlPanelTimer()
+        }
+        btnNextPreset = createPanelButton("Preset ▶") {
+            nextPreset(showHud = false)
+            resetControlPanelTimer()
+        }
+        btnPrevPalette = createPanelButton("◀ Color") {
+            prevPalette(showHud = false)
+            resetControlPanelTimer()
+        }
+        btnNextPalette = createPanelButton("Color ▶") {
+            nextPalette(showHud = false)
+            resetControlPanelTimer()
+        }
+
+        btnGainDown = createPanelButton("Gain −") {
+            stepGain(-1)
+            resetControlPanelTimer()
+        }
+        btnGainUp = createPanelButton("Gain +") {
+            stepGain(1)
+            resetControlPanelTimer()
+        }
+        btnSlideshow = createPanelButton("Auto: OFF") {
+            toggleSlideshow(showHud = false)
+            resetControlPanelTimer()
+        }
+        btnClosePanel = createPanelButton("Close") {
+            hideControlPanel()
+        }
+
+        val mediaRow = createPanelRow(rowGap).apply {
+            addView(btnPrevTrack, weightedParams(weight = 1f, endMargin = dp(6)))
+            addView(btnPlayPause, weightedParams(weight = 1.25f, endMargin = dp(6)))
+            addView(btnNextTrack, weightedParams(weight = 1f, endMargin = 0))
+        }
+
+        val presetPaletteRow = createPanelRow(rowGap).apply {
+            addView(btnPrevPreset, weightedParams(weight = 1f, endMargin = dp(6)))
+            addView(btnNextPreset, weightedParams(weight = 1f, endMargin = dp(6)))
+            addView(btnPrevPalette, weightedParams(weight = 1f, endMargin = dp(6)))
+            addView(btnNextPalette, weightedParams(weight = 1f, endMargin = 0))
+        }
+
+        val gainAutoRow = createPanelRow(0).apply {
+            addView(btnGainDown, weightedParams(weight = 0.9f, endMargin = dp(4)))
+            addView(controlGainReadout, weightedParams(weight = 0.9f, endMargin = dp(4)))
+            addView(btnGainUp, weightedParams(weight = 0.9f, endMargin = dp(6)))
+            addView(btnSlideshow, weightedParams(weight = 1.15f, endMargin = dp(6)))
+            addView(btnClosePanel, weightedParams(weight = 0.85f, endMargin = 0))
+        }
+
+        controlCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(padH, padV, padH, padV)
+            isClickable = true
+            isFocusable = false
+            background = GradientDrawable().apply {
+                setColor(Color.argb(218, 9, 12, 20))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), Color.argb(85, 110, 215, 255))
+            }
+            addView(controlStatusText, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = rowGap
+            })
+            addView(mediaRow)
+            addView(presetPaletteRow)
+            addView(gainAutoRow)
+        }
+
+        controlBackdrop = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(96, 0, 0, 0))
+            visibility = View.GONE
+            alpha = 0f
+            isClickable = true
+            isFocusable = false
+            setOnClickListener { hideControlPanel() }
+            addView(
+                controlCard,
+                FrameLayout.LayoutParams(
+                    if (isTv) dp(640) else FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                ).apply {
+                    val hMargin = if (isTv) dp(40) else dp(12)
+                    val bMargin = if (isTv) dp(42) else dp(28)
+                    setMargins(hMargin, dp(16), hMargin, bMargin)
+                }
+            )
+        }
+    }
+
+    private fun createPanelRow(bottomMargin: Int): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                this.bottomMargin = bottomMargin
+            }
+        }
+    }
+
+    private fun weightedParams(weight: Float, endMargin: Int): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
+            marginEnd = endMargin
+        }
+    }
+
+    private fun createPanelButton(label: String, onClick: () -> Unit): TextView {
+        val isTv = isTelevisionDevice()
+        val radius = dp(11).toFloat()
+
+        val focusedBg = GradientDrawable().apply {
+            setColor(Color.argb(230, 18, 62, 92))
+            cornerRadius = radius
+            setStroke(dp(2).coerceAtLeast(2), Color.rgb(0, 229, 255))
+        }
+        val pressedBg = GradientDrawable().apply {
+            setColor(Color.argb(235, 0, 145, 195))
+            cornerRadius = radius
+            setStroke(dp(2).coerceAtLeast(2), Color.rgb(180, 250, 255))
+        }
+        val normalBg = GradientDrawable().apply {
+            setColor(Color.argb(170, 24, 30, 44))
+            cornerRadius = radius
+            setStroke(dp(1).coerceAtLeast(1), Color.argb(72, 255, 255, 255))
+        }
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressedBg)
+            addState(intArrayOf(android.R.attr.state_focused), focusedBg)
+            addState(intArrayOf(android.R.attr.state_selected), focusedBg)
+            addState(intArrayOf(), normalBg)
+        }
+
+        return TextView(this).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            textSize = if (isTv) 14.5f else 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            background = states
+            setPadding(dp(8), if (isTv) dp(12) else dp(10), dp(8), if (isTv) dp(12) else dp(10))
+            isClickable = true
+            isFocusable = true
+            isFocusableInTouchMode = false
+            setOnClickListener { onClick() }
+            setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) resetControlPanelTimer()
+                v.animate().cancel()
+                v.animate()
+                    .scaleX(if (hasFocus) 1.05f else 1.0f)
+                    .scaleY(if (hasFocus) 1.05f else 1.0f)
+                    .setDuration(120L)
+                    .start()
+            }
+        }
+    }
+
+    private fun updateControlPanelState() {
+        if (!::controlStatusText.isInitialized) return
+        val pName = Presets.ALL[presetIdx].name
+        val cName = Presets.PALETTES[paletteIdx].name
+        val statusSuffix = if (audioEngine.statusText.isNotBlank()) "  (${audioEngine.statusText})" else ""
+        controlStatusText.text = "$pName  •  $cName$statusSuffix"
+        controlGainReadout.text = String.format(Locale.US, "%.1fx", gainValue)
+        btnSlideshow.text = if (slideshowEnabled) "Auto: ON" else "Auto: OFF"
+        btnPlayPause.text = if (NowPlayingBus.isPlaying) "⏸ Pause" else "▶ Play"
+    }
+
+    private fun showControlPanel() {
+        if (!splashDone || !::controlBackdrop.isInitialized) return
+        controlPanelOpen = true
+        updateControlPanelState()
+        dismissHudPopupSafe()
+        if (::hudLabel.isInitialized) {
+            hudLabel.animate().cancel()
+            hudLabel.alpha = 0f
+            hudLabel.visibility = View.GONE
+        }
+        mainHandler.removeCallbacks(hudHideRunnable)
+
+        controlBackdrop.visibility = View.VISIBLE
+        controlBackdrop.animate().cancel()
+        controlBackdrop.animate().alpha(1f).setDuration(180L).start()
+
+        if (!lastInputWasTouch) {
+            btnPlayPause.post { btnPlayPause.requestFocus() }
+        }
+        resetControlPanelTimer()
+    }
+
+    private fun hideControlPanel() {
+        if (!::controlBackdrop.isInitialized) return
+        controlPanelOpen = false
+        mainHandler.removeCallbacks(controlPanelAutoHideRunnable)
+        controlBackdrop.animate().cancel()
+        controlBackdrop.animate()
+            .alpha(0f)
+            .setDuration(160L)
+            .withEndAction {
+                if (!controlPanelOpen) {
+                    controlBackdrop.visibility = View.GONE
+                    glView.requestFocus()
+                }
+            }
+            .start()
+    }
+
+    private fun toggleControlPanel() {
+        if (controlPanelOpen) hideControlPanel() else showControlPanel()
+    }
+
+    private fun resetControlPanelTimer() {
+        mainHandler.removeCallbacks(controlPanelAutoHideRunnable)
+        if (controlPanelOpen) {
+            mainHandler.postDelayed(controlPanelAutoHideRunnable, controlPanelAutoHideMs)
+        }
     }
 
     private fun createHudTextView(): TextView {
@@ -439,6 +745,24 @@ class MainActivity : AppCompatActivity() {
                 hudLabel.layoutParams = lp
             }
         }
+        if (::controlBackdrop.isInitialized && ::controlCard.isInitialized) {
+            val clp = controlCard.layoutParams as? FrameLayout.LayoutParams
+            if (clp != null) {
+                val cSide = if (isTv) maxOf(dp(40), sideInset + dp(12)) else maxOf(dp(12), sideInset + dp(8))
+                val cBot = if (isTv) maxOf(dp(42), bottomInset + dp(12)) else maxOf(dp(28), bottomInset + dp(12))
+                val maxW = if (isTv) dp(660) else dp(560)
+                val availW = (resources.displayMetrics.widthPixels - cSide * 2).coerceAtLeast(dp(240))
+                clp.width = minOf(availW, maxW)
+                clp.setMargins(cSide, dp(16), cSide, cBot)
+                controlCard.layoutParams = clp
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        hideSystemBars()
+        updateHudLayoutMargins()
     }
 
     private fun dismissHudPopupSafe() {
@@ -686,7 +1010,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 lastInputWasTouch = true
-                applySelection(showBanner = true)
+                toggleControlPanel()
                 return true
             }
 
@@ -731,7 +1055,7 @@ class MainActivity : AppCompatActivity() {
         glView.isFocusable = true
         glView.isFocusableInTouchMode = true
         glView.setOnTouchListener { _, event ->
-            if (!splashDone) {
+            if (!splashDone || controlPanelOpen) {
                 return@setOnTouchListener false
             }
             gestureDetector.onTouchEvent(event)
@@ -803,28 +1127,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun nextPreset() {
+    private fun nextPreset(showHud: Boolean = true) {
         presetIdx = (presetIdx + 1) % Presets.ALL.size
         paletteIdx = prefs.getInt("palette_for_$presetIdx", defaultPaletteFor(presetIdx)).coerceIn(0, Presets.PALETTES.lastIndex)
-        applySelection(showBanner = true)
+        applySelection(showBanner = showHud && !controlPanelOpen)
     }
 
-    private fun prevPreset() {
+    private fun prevPreset(showHud: Boolean = true) {
         presetIdx = (presetIdx - 1 + Presets.ALL.size) % Presets.ALL.size
         paletteIdx = prefs.getInt("palette_for_$presetIdx", defaultPaletteFor(presetIdx)).coerceIn(0, Presets.PALETTES.lastIndex)
-        applySelection(showBanner = true)
+        applySelection(showBanner = showHud && !controlPanelOpen)
     }
 
-    private fun nextPalette() {
+    private fun nextPalette(showHud: Boolean = true) {
         paletteIdx = (paletteIdx + 1) % Presets.PALETTES.size
         prefs.edit().putInt("palette_for_$presetIdx", paletteIdx).apply()
-        applySelection(showBanner = true)
+        applySelection(showBanner = showHud && !controlPanelOpen)
     }
 
-    private fun prevPalette() {
+    private fun prevPalette(showHud: Boolean = true) {
         paletteIdx = (paletteIdx - 1 + Presets.PALETTES.size) % Presets.PALETTES.size
         prefs.edit().putInt("palette_for_$presetIdx", paletteIdx).apply()
-        applySelection(showBanner = true)
+        applySelection(showBanner = showHud && !controlPanelOpen)
+    }
+
+    private fun stepGain(delta: Int) {
+        var bestIdx = 0
+        var bestDist = Float.MAX_VALUE
+        for (i in gainSteps.indices) {
+            val d = abs(gainSteps[i] - gainValue)
+            if (d < bestDist) {
+                bestDist = d
+                bestIdx = i
+            }
+        }
+        val nextIdx = (bestIdx + delta).coerceIn(0, gainSteps.lastIndex)
+        gainValue = gainSteps[nextIdx]
+        audioEngine.gain = gainValue
+        prefs.edit().putFloat("audio_gain", gainValue).apply()
+        applySelection(showBanner = !controlPanelOpen)
     }
 
     private fun cycleGain() {
@@ -832,17 +1173,17 @@ class MainActivity : AppCompatActivity() {
         gainValue = nextStep
         audioEngine.gain = gainValue
         prefs.edit().putFloat("audio_gain", gainValue).apply()
-        applySelection(showBanner = true)
+        applySelection(showBanner = !controlPanelOpen)
     }
 
-    private fun toggleSlideshow() {
+    private fun toggleSlideshow(showHud: Boolean = true) {
         slideshowEnabled = !slideshowEnabled
         prefs.edit().putBoolean("slideshow_enabled", slideshowEnabled).apply()
         mainHandler.removeCallbacks(slideshowRunnable)
         if (slideshowEnabled) {
             mainHandler.postDelayed(slideshowRunnable, slideshowIntervalMs)
         }
-        applySelection(showBanner = true)
+        applySelection(showBanner = showHud && !controlPanelOpen)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -879,6 +1220,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (controlPanelOpen && event.action == KeyEvent.ACTION_DOWN) {
+            resetControlPanelTimer()
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (!splashDone) {
             return when (keyCode) {
@@ -900,6 +1248,35 @@ class MainActivity : AppCompatActivity() {
                 }
                 else -> super.onKeyDown(keyCode, event)
             }
+        }
+
+        when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (NowPlayingBus.togglePlayPause()) return true
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                if (NowPlayingBus.skipNext()) return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                if (NowPlayingBus.skipPrevious()) return true
+            }
+            KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_SETTINGS -> {
+                lastInputWasTouch = false
+                toggleControlPanel()
+                return true
+            }
+            KeyEvent.KEYCODE_BACK -> {
+                if (controlPanelOpen) {
+                    hideControlPanel()
+                    return true
+                }
+            }
+        }
+
+        // Let Android focus navigation drive buttons while the control panel is open
+        if (controlPanelOpen) {
+            return super.onKeyDown(keyCode, event)
         }
 
         when (keyCode) {
@@ -937,6 +1314,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent?): Boolean {
         if (!splashDone) return true
+        if (controlPanelOpen) return super.onKeyLongPress(keyCode, event)
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
             lastInputWasTouch = false
             longPressHandled = true
@@ -955,10 +1333,13 @@ class MainActivity : AppCompatActivity() {
                 else -> super.onKeyUp(keyCode, event)
             }
         }
+        if (controlPanelOpen) {
+            return super.onKeyUp(keyCode, event)
+        }
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
             if (!longPressHandled) {
                 lastInputWasTouch = false
-                cycleGain()
+                toggleControlPanel()
             }
             longPressHandled = false
             return true
@@ -972,11 +1353,11 @@ class MainActivity : AppCompatActivity() {
         val gainStr = String.format(Locale.US, "%.1fx", gainValue)
         val slideStr = if (slideshowEnabled) "Auto-Cycle: ON" else "Auto-Cycle: OFF"
         val controlsHint = if (lastInputWasTouch) {
-            "Swipe \u25C0\uFE0E\u25B6\uFE0E Preset   Swipe \u25B2\uFE0E\u25BC\uFE0E Color   Tap HUD   2\u00D7Tap Gain   Hold Auto-Cycle"
+            "Tap Controls   Swipe ◀︎▶︎ Preset   Swipe ▲︎▼︎ Color   2×Tap Gain   Hold Auto"
         } else {
-            "\u25C0\uFE0E \u25B6\uFE0E Preset   \u25B2\uFE0E \u25BC\uFE0E Color   OK Cycle Gain   Hold OK Auto-Cycle"
+            "OK / Menu Controls   ◀︎ ▶︎ Preset   ▲︎ ▼︎ Color   Hold OK Auto"
         }
-        return "Preset: $pName  \u2022  Palette: $cName  \u2022  Gain: $gainStr  \u2022  $slideStr  (${audioEngine.statusText})\n$controlsHint"
+        return "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr  •  $slideStr  (${audioEngine.statusText})\n$controlsHint"
     }
 
     private fun applySelection(
@@ -987,8 +1368,9 @@ class MainActivity : AppCompatActivity() {
         glView.renderer.activePresetIndex = presetIdx
         glView.renderer.activePaletteIndex = paletteIdx
         prefs.edit().putInt("last_preset", presetIdx).apply()
+        updateControlPanelState()
 
-        if (showBanner && splashDone) {
+        if (showBanner && splashDone && !controlPanelOpen) {
             showHudOverlay(holdMs = holdMs, isPostSplash = isPostSplash)
         } else if (::hudLabel.isInitialized) {
             val text = buildHudText()
@@ -1018,8 +1400,6 @@ class MainActivity : AppCompatActivity() {
                 showPendingPostSplashHud()
             }
         } else {
-            // Returning from the 2nd permission screen (Notification Access Settings):
-            // keep the AoM splash logo brightly visible for ~1.25s before fading out
             if (waitingForNotifSettings) {
                 if (pausedForNotifSettings || notifSettingsLaunched || !shouldPromptNotificationAccess()) {
                     completePermissionsAndHoldSplash()
@@ -1059,6 +1439,13 @@ class MainActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(splashDismissRunnable)
         mainHandler.removeCallbacks(splashFinishFallbackRunnable)
         mainHandler.removeCallbacks(hudHideRunnable)
+        mainHandler.removeCallbacks(controlPanelAutoHideRunnable)
+        if (controlPanelOpen) {
+            controlPanelOpen = false
+            controlBackdrop.animate().cancel()
+            controlBackdrop.alpha = 0f
+            controlBackdrop.visibility = View.GONE
+        }
         splashDismissScheduled = false
         mainHandler.removeCallbacks(slideshowRunnable)
         mainHandler.removeCallbacks(notifPromptRunnable)
@@ -1099,6 +1486,9 @@ class MainActivity : AppCompatActivity() {
         dismissHudPopupSafe()
         if (NowPlayingBus.listener === nowPlayingListener) {
             NowPlayingBus.listener = null
+        }
+        if (NowPlayingBus.playbackStateListener === playbackStateListener) {
+            NowPlayingBus.playbackStateListener = null
         }
         if (::splashOverlay.isInitialized) {
             splashOverlay.stopAnimation()

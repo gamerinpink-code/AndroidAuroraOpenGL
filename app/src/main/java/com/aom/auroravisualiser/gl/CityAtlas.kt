@@ -54,7 +54,12 @@ internal object CityAtlas {
         val slabTex: Int,
         val towerTex: Int,
         val darkTex: Int,
-        val landmarkTex: Int
+        val landmarkTex: Int,
+        val officeBandTex: Int,
+        val resiWarmTex: Int,
+        val brutalistTex: Int,
+        val glassDiagTex: Int,
+        val retailLowTex: Int
     )
 
     fun createAll(): Textures = Textures(
@@ -62,7 +67,12 @@ internal object CityAtlas {
         slabTex = buildSlabFacade(512, 512),
         towerTex = buildTowerFacade(512, 512),
         darkTex = buildDarkFacade(256, 256),
-        landmarkTex = buildLandmarkFacade(512, 256)
+        landmarkTex = buildLandmarkFacade(512, 256),
+        officeBandTex = buildOfficeBandFacade(512, 512),
+        resiWarmTex = buildResiWarmFacade(512, 512),
+        brutalistTex = buildBrutalistFacade(256, 256),
+        glassDiagTex = buildGlassDiagFacade(512, 512),
+        retailLowTex = buildRetailLowFacade(512, 256)
     )
 
     private fun uploadBitmap(
@@ -577,6 +587,266 @@ internal object CityAtlas {
 
             p.color = Color.rgb(218, 45, 245)
             cv.drawRect(ax, h * 0.22f, ax + 5f, h.toFloat(), p)
+        }
+
+        return uploadBitmap(bmp, repeatS = true, repeatT = false, flipY = true)
+    }
+
+    /**
+     * Horizontal ribbon-window mid-rise office facade (v31):
+     * Continuous fluorescent strips alternating with dark spandrel panels & clustered late-night occupancy.
+     */
+    private fun buildOfficeBandFacade(w: Int, h: Int): Int {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(2905)
+
+        cv.drawColor(Color.rgb(34, 0, 0))
+        val floors = 16
+        val fh = h.toFloat() / floors
+        val cols = 16
+        val cw = w.toFloat() / cols
+
+        for (fl in 0 until floors) {
+            val y0 = fl * fh
+            val floorLit = rng.nextFloat() < 0.34f
+            val floorWarm = rng.nextFloat() < 0.28f
+            // Dark structural spandrel band
+            p.color = Color.rgb(52, 2, 1)
+            cv.drawRect(0f, y0 + fh * 0.68f, w.toFloat(), y0 + fh, p)
+            // Recessed shadow under upper ledge
+            p.color = Color.rgb(18, 0, 0)
+            cv.drawRect(0f, y0, w.toFloat(), y0 + fh * 0.14f, p)
+
+            for (c in 0 until cols) {
+                val x0 = c * cw
+                val roll = rng.nextFloat()
+                val lit = if (floorLit) roll < 0.62f else roll < 0.10f
+                if (lit) {
+                    val br = 125 + rng.nextInt(115)
+                    p.color = if (floorWarm) {
+                        Color.rgb(24, (br * 0.18f).toInt(), br)
+                    } else {
+                        Color.rgb(24, br, (br * 0.24f).toInt())
+                    }
+                } else {
+                    p.color = Color.rgb(14 + rng.nextInt(8), 6, 4)
+                }
+                cv.drawRect(x0 + 1.5f, y0 + fh * 0.15f, x0 + cw - 1.5f, y0 + fh * 0.67f, p)
+            }
+        }
+        // Subtle vertical structural mullions
+        p.color = Color.rgb(44, 0, 0)
+        for (c in 0 until 4) {
+            val mx = c * (w / 4f)
+            cv.drawRect(mx - 3f, 0f, mx + 3f, h.toFloat(), p)
+        }
+        return uploadBitmap(bmp, repeatS = true, repeatT = true, flipY = true)
+    }
+
+    /**
+     * Warm tungsten residential apartment high-rise (v31):
+     * Seeded sparse/clustered occupied flats, deep balcony ledges, predominantly warm amber light.
+     */
+    private fun buildResiWarmFacade(w: Int, h: Int): Int {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(2906)
+
+        cv.drawColor(Color.rgb(38, 0, 0))
+        val floors = 14
+        val bays = 7
+        val fh = h.toFloat() / floors
+        val bw = w.toFloat() / bays
+
+        for (fl in 0 until floors) {
+            val y0 = fl * fh
+            // Deep concrete balcony slab
+            p.color = Color.rgb(58, 0, 2)
+            cv.drawRect(0f, y0 + fh - 6f, w.toFloat(), y0 + fh, p)
+
+            val clusterBias = if (fl % 4 == 1 || fl % 5 == 2) 0.36f else 0.18f
+            for (b in 0 until bays) {
+                val x0 = b * bw
+                // Dark recessed balcony alcove
+                p.color = Color.rgb(16, 0, 0)
+                cv.drawRect(x0 + 5f, y0 + 5f, x0 + bw - 5f, y0 + fh - 7f, p)
+
+                val roll = rng.nextFloat()
+                when {
+                    roll < clusterBias * 0.72f -> {
+                        val br = 165 + rng.nextInt(80)
+                        p.color = Color.rgb(28, (br * 0.16f).toInt(), br)
+                        cv.drawRect(x0 + 8f, y0 + 8f, x0 + bw - 8f, y0 + fh - 10f, p)
+                    }
+                    roll < clusterBias -> {
+                        val br = 110 + rng.nextInt(80)
+                        p.color = Color.rgb(22, br, (br * 0.25f).toInt())
+                        cv.drawRect(x0 + 8f, y0 + 8f, x0 + bw * 0.58f, y0 + fh - 10f, p)
+                    }
+                    roll < clusterBias + 0.08f -> {
+                        // Dim warm curtain glow
+                        p.color = Color.rgb(22, 8, 86 + rng.nextInt(45))
+                        cv.drawRect(x0 + 9f, y0 + 9f, x0 + bw - 9f, y0 + fh - 10f, p)
+                    }
+                }
+                // Balcony railing bar
+                p.color = Color.rgb(42, 0, 0)
+                cv.drawRect(x0 + 4f, y0 + fh * 0.62f, x0 + bw - 4f, y0 + fh * 0.66f, p)
+            }
+        }
+        return uploadBitmap(bmp, repeatS = true, repeatT = true, flipY = true)
+    }
+
+    /**
+     * Brutalist precast concrete tower (v31):
+     * Heavy vertical piers, recessed narrow slot windows, moody architectural contrast.
+     */
+    private fun buildBrutalistFacade(w: Int, h: Int): Int {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(2907)
+
+        cv.drawColor(Color.rgb(48, 0, 0))
+        val piers = 8
+        val floors = 12
+        val pw = w.toFloat() / piers
+        val fh = h.toFloat() / floors
+
+        for (fl in 0 until floors) {
+            val y0 = fl * fh
+            p.color = Color.rgb(60, 0, 0)
+            cv.drawRect(0f, y0 + fh - 5f, w.toFloat(), y0 + fh, p)
+            for (pr in 0 until piers) {
+                val x0 = pr * pw
+                // Vertical pier relief
+                p.color = Color.rgb(54, 0, 0)
+                cv.drawRect(x0, y0, x0 + pw * 0.34f, y0 + fh, p)
+                p.color = Color.rgb(22, 0, 0)
+                cv.drawRect(x0 + pw * 0.34f, y0, x0 + pw * 0.42f, y0 + fh, p)
+
+                // Deeply recessed slit window
+                val roll = rng.nextFloat()
+                p.color = when {
+                    roll < 0.14f -> Color.rgb(20, 12, 165 + rng.nextInt(65))
+                    roll < 0.22f -> Color.rgb(20, 115 + rng.nextInt(70), 28)
+                    else -> Color.rgb(10, 2, 2)
+                }
+                cv.drawRect(x0 + pw * 0.48f, y0 + 5f, x0 + pw * 0.86f, y0 + fh - 7f, p)
+            }
+        }
+        return uploadBitmap(bmp, repeatS = true, repeatT = true, flipY = true)
+    }
+
+    /**
+     * Diagrid modern glass skyscraper facade (v31):
+     * Sleek steel diagonal bracing mullions over cool cyan-blue glass curtain wall with lit office clusters.
+     */
+    private fun buildGlassDiagFacade(w: Int, h: Int): Int {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(2908)
+
+        cv.drawColor(Color.rgb(22, 8, 4))
+        val floors = 20
+        val cols = 10
+        val fh = h.toFloat() / floors
+        val cw = w.toFloat() / cols
+
+        for (fl in 0 until floors) {
+            val y0 = fl * fh
+            val bandActive = rng.nextFloat() < 0.26f
+            for (c in 0 until cols) {
+                val x0 = c * cw
+                val roll = rng.nextFloat()
+                if ((bandActive && roll < 0.50f) || roll < 0.09f) {
+                    val br = 135 + rng.nextInt(115)
+                    p.color = if (rng.nextFloat() < 0.78f) {
+                        Color.rgb(20, br, (br * 0.16f).toInt())
+                    } else {
+                        Color.rgb(22, (br * 0.20f).toInt(), br)
+                    }
+                } else {
+                    p.color = Color.rgb(14 + rng.nextInt(10), 14 + rng.nextInt(12), 6)
+                }
+                cv.drawRect(x0 + 1.5f, y0 + 2f, x0 + cw - 1.5f, y0 + fh - 2f, p)
+            }
+            p.color = Color.rgb(42, 6, 4)
+            cv.drawRect(0f, y0 + fh - 2f, w.toFloat(), y0 + fh, p)
+        }
+
+        // Bold diagonal steel diagrid mullions
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 5.5f
+        p.color = Color.rgb(62, 10, 6)
+        val step = w / 4f
+        var x = -h.toFloat()
+        while (x < w + h) {
+            cv.drawLine(x, 0f, x + h * 0.5f, h.toFloat(), p)
+            cv.drawLine(x + h * 0.5f, 0f, x, h.toFloat(), p)
+            x += step
+        }
+        p.style = Paint.Style.FILL
+
+        return uploadBitmap(bmp, repeatS = true, repeatT = true, flipY = true)
+    }
+
+    /**
+     * Urban corner retail / mixed-use podium facade (v31, repeatT = false):
+     * Bright recessed ground-floor storefront arcade + darker upper loft windows.
+     */
+    private fun buildRetailLowFacade(w: Int, h: Int): Int {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = Random(2909)
+
+        cv.drawColor(Color.rgb(30, 0, 0))
+
+        // Upper loft rows (top 62% of facade: y = 0..h*0.62)
+        val rows = 3
+        val cols = 8
+        val rh = (h * 0.58f) / rows
+        val cw = w.toFloat() / cols
+        for (r in 0 until rows) {
+            val y0 = r * rh
+            for (c in 0 until cols) {
+                val x0 = c * cw + 6f
+                val roll = rng.nextFloat()
+                p.color = when {
+                    roll < 0.16f -> Color.rgb(26, 20, 170 + rng.nextInt(55))
+                    roll < 0.24f -> Color.rgb(24, 135 + rng.nextInt(55), 28)
+                    else -> Color.rgb(12 + rng.nextInt(8), 4, 2)
+                }
+                cv.drawRect(x0, y0 + 7f, x0 + cw - 12f, y0 + rh - 8f, p)
+            }
+            p.color = Color.rgb(48, 0, 0)
+            cv.drawRect(0f, y0 + rh - 3f, w.toFloat(), y0 + rh, p)
+        }
+
+        // Fascia / canopy divider above ground storefront
+        p.color = Color.rgb(66, 12, 16)
+        cv.drawRect(0f, h * 0.59f, w.toFloat(), h * 0.65f, p)
+
+        // Bright warm/cool ground-floor storefront arcade (y = h*0.66..h*0.97)
+        val shops = 5
+        val sw = w.toFloat() / shops
+        for (s in 0 until shops) {
+            val x0 = s * sw + 8f
+            val warmShop = rng.nextFloat() < 0.64f
+            p.color = if (warmShop) {
+                Color.rgb(46, 42, 195 + rng.nextInt(50))
+            } else {
+                Color.rgb(40, 175 + rng.nextInt(50), 48)
+            }
+            cv.drawRect(x0, h * 0.68f, x0 + sw - 16f, h * 0.96f, p)
+            // Dark glass doorway mullion
+            p.color = Color.rgb(18, 4, 4)
+            cv.drawRect(x0 + (sw - 16f) * 0.48f, h * 0.68f, x0 + (sw - 16f) * 0.52f, h * 0.96f, p)
         }
 
         return uploadBitmap(bmp, repeatS = true, repeatT = false, flipY = true)
