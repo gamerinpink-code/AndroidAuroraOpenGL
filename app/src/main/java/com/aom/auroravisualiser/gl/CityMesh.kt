@@ -3,11 +3,14 @@ package com.aom.auroravisualiser.gl
 import android.opengl.GLES30
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Hand-framed urban block geometry + outer skyline ring for Neon City v29.
+ * Hand-framed urban block geometry + skybridges, neon blades & outer skyline ring
+ * for Neon City v32.
  * Vertex format: 10 floats per vertex
  *   (x, y, z, u, v, shadeR, shadeG, shadeB, roadVis, zoneId)
  */
@@ -134,7 +137,7 @@ internal class CityMesh {
         val lists = Array(MAT_COUNT) { ArrayList<Float>(1024) }
         val rng = Random(2909)
 
-        // Outer urban ground plane extending to the horizon
+        // Outer urban ground plane
         addQuad(
             lists[MAT_SOLID],
             -260f, -0.05f, -290f, 0f, 0f,
@@ -144,39 +147,11 @@ internal class CityMesh {
             0.03f, 0.00f, 0.00f, 1.0f, 0.0f
         )
 
-        // Distant main boulevard & cross-street extensions past the master road texture
-        addQuad(
-            lists[MAT_SOLID],
-            -CityAtlas.MAIN_HALF_W, -0.015f, -270f, 0f, 0f,
-             CityAtlas.MAIN_HALF_W, -0.015f, -270f, 1f, 0f,
-             CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MIN_Z, 1f, 1f,
-            -CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MIN_Z, 0f, 1f,
-            0.12f, 0.04f, 0.05f, 1.0f, 0.25f
-        )
-        addQuad(
-            lists[MAT_SOLID],
-            -CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MAX_Z, 0f, 0f,
-             CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MAX_Z, 1f, 0f,
-             CityAtlas.MAIN_HALF_W, -0.015f, 76f, 1f, 1f,
-            -CityAtlas.MAIN_HALF_W, -0.015f, 76f, 0f, 1f,
-            0.12f, 0.04f, 0.05f, 1.0f, 0.25f
-        )
-        addQuad(
-            lists[MAT_SOLID],
-            -220f, -0.015f, -CityAtlas.CROSS_HALF_W, 0f, 0f,
-            CityAtlas.ROAD_MIN_X, -0.015f, -CityAtlas.CROSS_HALF_W, 1f, 0f,
-            CityAtlas.ROAD_MIN_X, -0.015f,  CityAtlas.CROSS_HALF_W, 1f, 1f,
-            -220f, -0.015f,  CityAtlas.CROSS_HALF_W, 0f, 1f,
-            0.10f, 0.03f, 0.04f, 1.0f, 0.25f
-        )
-        addQuad(
-            lists[MAT_SOLID],
-            CityAtlas.ROAD_MAX_X, -0.015f, -CityAtlas.CROSS_HALF_W, 0f, 0f,
-             220f, -0.015f, -CityAtlas.CROSS_HALF_W, 1f, 0f,
-             220f, -0.015f,  CityAtlas.CROSS_HALF_W, 1f, 1f,
-            CityAtlas.ROAD_MAX_X, -0.015f,  CityAtlas.CROSS_HALF_W, 0f, 1f,
-            0.10f, 0.03f, 0.04f, 1.0f, 0.25f
-        )
+        // Distant road extensions
+        addQuad(lists[MAT_SOLID], -CityAtlas.MAIN_HALF_W, -0.015f, -270f, 0f, 0f, CityAtlas.MAIN_HALF_W, -0.015f, -270f, 1f, 0f, CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MIN_Z, 1f, 1f, -CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MIN_Z, 0f, 1f, 0.12f, 0.04f, 0.05f, 1.0f, 0.25f)
+        addQuad(lists[MAT_SOLID], -CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MAX_Z, 0f, 0f, CityAtlas.MAIN_HALF_W, -0.015f, CityAtlas.ROAD_MAX_Z, 1f, 0f, CityAtlas.MAIN_HALF_W, -0.015f, 76f, 1f, 1f, -CityAtlas.MAIN_HALF_W, -0.015f, 76f, 0f, 1f, 0.12f, 0.04f, 0.05f, 1.0f, 0.25f)
+        addQuad(lists[MAT_SOLID], -220f, -0.015f, -CityAtlas.CROSS_HALF_W, 0f, 0f, CityAtlas.ROAD_MIN_X, -0.015f, -CityAtlas.CROSS_HALF_W, 1f, 0f, CityAtlas.ROAD_MIN_X, -0.015f, CityAtlas.CROSS_HALF_W, 1f, 1f, -220f, -0.015f, CityAtlas.CROSS_HALF_W, 0f, 1f, 0.10f, 0.03f, 0.04f, 1.0f, 0.25f)
+        addQuad(lists[MAT_SOLID], CityAtlas.ROAD_MAX_X, -0.015f, -CityAtlas.CROSS_HALF_W, 0f, 0f, 220f, -0.015f, -CityAtlas.CROSS_HALF_W, 1f, 0f, 220f, -0.015f, CityAtlas.CROSS_HALF_W, 1f, 1f, CityAtlas.ROAD_MAX_X, -0.015f, CityAtlas.CROSS_HALF_W, 0f, 1f, 0.10f, 0.03f, 0.04f, 1.0f, 0.25f)
 
         // Detailed textured intersection & boulevard master ground plane
         addQuad(
@@ -188,7 +163,7 @@ internal class CityMesh {
             1.0f, 1.0f, 1.0f, 1.0f, 0.25f
         )
 
-        // Construction hoarding fence bordering bottom-left vacant lot
+        // Construction hoarding fence
         addBox(lists[MAT_SOLID], -12.15f, 0f, 11.2f, -11.75f, 2.2f, 42.5f, 0.16f, 0.01f, 0.02f, 0.0f, 0.15f)
         addBox(lists[MAT_SOLID], -51.5f, 0f, 11.2f, -12.15f, 2.2f, 11.6f, 0.14f, 0.01f, 0.01f, 0.0f, 0.15f)
 
@@ -213,7 +188,7 @@ internal class CityMesh {
             }
         }
 
-        // Corner traffic signal poles + sprites (0..1 = Main N/S, 2..3 = Cross E/W)
+        // Corner traffic signal poles + sprites
         val corners = arrayOf(
             floatArrayOf(-10.6f, 10.6f, 0f),
             floatArrayOf(10.6f, -10.6f, 0f),
@@ -227,31 +202,26 @@ internal class CityMesh {
             pointSprites.add(PointSprite(cx, 4.65f, cz, 11.5f, if (isCross) 2.5f else 2.0f, ci.toFloat()))
         }
 
-        // Avenue street tree canopies (roadVis = 0.30 so traffic peeks softly through foliage)
+        // Avenue street tree canopies
         for (tz in floatArrayOf(-68f, -52f, -36f, -20f, 20f, 34f)) {
             for (tx in floatArrayOf(-11.4f, 11.4f)) {
                 addBox(lists[MAT_SOLID], tx - 1.05f, 1.8f, tz - 1.05f, tx + 1.05f, 3.6f, tz + 1.05f, 0.04f, 0.01f, 0.00f, 0.30f, 0.45f)
             }
         }
 
-        // Hand-framed city core blocks matching aerial 3/4 diagonal corridor view.
-        // (20.5, 14.0, 31.5, 26.5) trimmed to height 8.8f so right cross-street stays clearly visible.
         val buildings = ArrayList<Building>(160)
         fun addB(x0: Float, z0: Float, x1: Float, z1: Float, h: Float, mat: Int) {
             buildings.add(Building(x0, z0, x1, z1, h, mat))
         }
 
-        // Q2 foreground-left dark low blocks flanking vacant lot
         addB(-48.0f, 12.0f, -37.0f, 26.0f, 11.0f, MAT_DARK)
         addB(-56.0f, 27.0f, -40.0f, 42.0f, 13.0f, MAT_DARK)
 
-        // Q1 foreground-right dark commercial & mixed-use retail podium blocks
         addB(20.5f, 14.0f, 31.5f, 26.5f, 8.8f, MAT_RETAIL_LOW)
         addB(32.5f, 14.5f, 42.5f, 26.5f, 10.0f, MAT_DARK)
         addB(17.5f, 28.0f, 29.5f, 40.5f, 13.0f, MAT_RETAIL_LOW)
         addB(43.5f, 13.0f, 58.0f, 27.0f, 11.5f, MAT_DARK)
 
-        // Q3 upper-left corner heritage arched landmark + varied architectural towers
         addB(-26.5f, -24.5f, -13.8f, -10.8f, 6.2f, MAT_LANDMARK)
         addB(-41.0f, -25.0f, -28.0f, -11.5f, 12.0f, MAT_RETAIL_LOW)
         addB(-57.0f, -26.5f, -42.5f, -11.2f, 20.0f, MAT_OFFICE_BAND)
@@ -263,7 +233,6 @@ internal class CityMesh {
         addB(-27.0f, -88.0f, -14.0f, -67.0f, 33.5f, MAT_RESI_WARM)
         addB(-46.0f, -86.0f, -31.0f, -66.0f, 39.0f, MAT_TOWER)
 
-        // Q4 upper-right corridor varied slabs, office bands & escalating skyscrapers
         addB(17.5f, -34.0f, 28.0f, -11.5f, 15.0f, MAT_OFFICE_BAND)
         addB(17.5f, -60.0f, 28.0f, -37.0f, 20.0f, MAT_RESI_WARM)
         addB(17.5f, -86.0f, 28.5f, -63.0f, 25.0f, MAT_BRUTALIST)
@@ -275,7 +244,6 @@ internal class CityMesh {
         addB(31.0f, -76.0f, 51.0f, -56.0f, 36.0f, MAT_TOWER)
         addB(54.5f, -76.0f, 75.5f, -55.0f, 41.0f, MAT_GLASS_DIAG)
 
-        // Procedural skyline filler blocks reaching deep toward horizon
         for (attempt in 0 until 700) {
             if (buildings.size >= 150) break
             val cx = -185f + rng.nextFloat() * 370f
@@ -306,7 +274,6 @@ internal class CityMesh {
             addB(x0, z0, x1, z1, h, mat)
         }
 
-        // Emit building facades, rooftop parapets, mechanical penthouses & aviation beacons
         for ((idx, b) in buildings.withIndex()) {
             val dst = lists[b.mat]
             val bw = b.x1 - b.x0
@@ -332,7 +299,6 @@ internal class CityMesh {
                 else -> (b.h / 18f).coerceIn(0.8f, 3.2f)
             }
 
-            // Facade depth: per-building variation + darken walls facing away from horizon glow (-Z / -X)
             val baseTone = when (b.mat) {
                 MAT_DARK -> 0.72f
                 MAT_BRUTALIST -> 0.86f
@@ -343,42 +309,25 @@ internal class CityMesh {
             addQuad(dst, b.x1,0f,b.z1,0f,0f, b.x1,0f,b.z0,uTileD,0f, b.x1,b.h,b.z0,uTileD,vScale, b.x1,b.h,b.z1,0f,vScale, baseTone*0.92f,baseTone*0.92f,baseTone*0.92f,0f, zone)
             addQuad(dst, b.x0,0f,b.z0,0f,0f, b.x0,0f,b.z1,uTileD,0f, b.x0,b.h,b.z1,uTileD,vScale, b.x0,b.h,b.z0,0f,vScale, baseTone*0.74f,baseTone*0.74f,baseTone*0.76f,0f, zone)
 
-            // Recessed ground-floor lobby plinth band on taller buildings
             if (b.h >= 12f && b.mat != MAT_LANDMARK && b.mat != MAT_RETAIL_LOW) {
                 val plinthH = 2.1f
                 val bandTone = if (b.mat == MAT_OFFICE_BAND || b.mat == MAT_GLASS_DIAG) 0.14f else 0.09f
                 val warmHint = if (b.mat == MAT_RESI_WARM) 0.08f else 0.02f
                 val coolHint = if (b.mat == MAT_GLASS_DIAG || b.mat == MAT_OFFICE_BAND) 0.06f else 0.01f
-                addBox(
-                    lists[MAT_SOLID],
-                    b.x0 - 0.14f, plinthH - 0.22f, b.z0 - 0.14f,
-                    b.x1 + 0.14f, plinthH, b.z1 + 0.14f,
-                    bandTone, coolHint, warmHint, 0f, zone
-                )
+                addBox(lists[MAT_SOLID], b.x0 - 0.14f, plinthH - 0.22f, b.z0 - 0.14f, b.x1 + 0.14f, plinthH, b.z1 + 0.14f, bandTone, coolHint, warmHint, 0f, zone)
             }
 
-            // Base roof slab
             val roofR = if (b.mat == MAT_LANDMARK) 0.19f else 0.085f
             val roofB = if (b.mat == MAT_LANDMARK) 0.09f else 0.00f
-            addQuad(
-                lists[MAT_SOLID],
-                b.x0, b.h, b.z0, 0f, 0f,
-                b.x1, b.h, b.z0, 1f, 0f,
-                b.x1, b.h, b.z1, 1f, 1f,
-                b.x0, b.h, b.z1, 0f, 1f,
-                roofR, 0.005f, roofB, 0f, zone
-            )
+            addQuad(lists[MAT_SOLID], b.x0,b.h,b.z0,0f,0f, b.x1,b.h,b.z0,1f,0f, b.x1,b.h,b.z1,1f,1f, b.x0,b.h,b.z1,0f,1f, roofR,0.005f,roofB,0f, zone)
 
-            // Varied roof profiles alternating per building ID (flat parapet / setback / pitched / props)
             val profile = if (b.mat == MAT_LANDMARK || b.h < 10f) 0 else (idx % 4)
             val pH = 0.55f
             var topY = b.h
 
             when (profile) {
                 1 -> {
-                    // Stepped upper setback tier with matching facade material
-                    val insetX = bw * 0.18f
-                    val insetZ = bd * 0.18f
+                    val insetX = bw * 0.18f; val insetZ = bd * 0.18f
                     val tierH = (b.h * 0.16f).coerceIn(2.6f, 6.2f)
                     if (bw - insetX * 2f >= 4f && bd - insetZ * 2f >= 4f) {
                         val sx0 = b.x0 + insetX; val sx1 = b.x1 - insetX
@@ -393,12 +342,10 @@ internal class CityMesh {
                         addBox(lists[MAT_SOLID], sx0,topY,sz0, sx1,topY+pH,sz0+0.35f, 0.14f,0.01f,0.01f,0f, zone)
                         addBox(lists[MAT_SOLID], sx0,topY,sz1-0.35f, sx1,topY+pH,sz1, 0.14f,0.01f,0.01f,0f, zone)
                     }
-                    // Lower terrace parapet
-                    addBox(lists[MAT_SOLID], b.x0, b.h, b.z0, b.x1, b.h + 0.45f, b.z0 + 0.40f, 0.14f, 0.01f, 0.01f, 0f, zone)
-                    addBox(lists[MAT_SOLID], b.x0, b.h, b.z1 - 0.40f, b.x1, b.h + 0.45f, b.z1, 0.14f, 0.01f, 0.01f, 0f, zone)
+                    addBox(lists[MAT_SOLID], b.x0,b.h,b.z0, b.x1,b.h+0.45f,b.z0+0.40f, 0.14f,0.01f,0.01f,0f, zone)
+                    addBox(lists[MAT_SOLID], b.x0,b.h,b.z1-0.40f, b.x1,b.h+0.45f,b.z1, 0.14f,0.01f,0.01f,0f, zone)
                 }
                 2 -> {
-                    // Pitched / slanted architectural crown roof
                     val ridgeY = b.h + (minOf(bw, bd) * 0.22f).coerceIn(1.6f, 4.2f)
                     val mx = (b.x0 + b.x1) * 0.5f
                     addQuad(lists[MAT_SOLID], b.x0,b.h,b.z0,0f,0f, mx,ridgeY,b.z0,1f,0f, mx,ridgeY,b.z1,1f,1f, b.x0,b.h,b.z1,0f,1f, 0.11f,0.01f,0.01f,0f, zone)
@@ -408,38 +355,15 @@ internal class CityMesh {
                     topY = ridgeY
                 }
                 else -> {
-                    // Classic flat parapet walls
-                    addBox(lists[MAT_SOLID], b.x0, b.h, b.z0, b.x1, b.h + pH, b.z0 + 0.45f, 0.14f, 0.01f, 0.01f, 0f, zone)
-                    addBox(lists[MAT_SOLID], b.x0, b.h, b.z1 - 0.45f, b.x1, b.h + pH, b.z1, 0.14f, 0.01f, 0.01f, 0f, zone)
-                    addBox(lists[MAT_SOLID], b.x0, b.h, b.z0, b.x0 + 0.45f, b.h + pH, b.z1, 0.12f, 0.01f, 0.01f, 0f, zone)
-                    addBox(lists[MAT_SOLID], b.x1 - 0.45f, b.h, b.z0, b.x1, b.h + pH, b.z1, 0.12f, 0.01f, 0.01f, 0f, zone)
-
-                    // Rooftop props: elevator penthouse / HVAC boxes / water tank on stilts
+                    addBox(lists[MAT_SOLID], b.x0,b.h,b.z0, b.x1,b.h+pH,b.z0+0.45f, 0.14f,0.01f,0.01f,0f, zone)
+                    addBox(lists[MAT_SOLID], b.x0,b.h,b.z1-0.45f, b.x1,b.h+pH,b.z1, 0.14f,0.01f,0.01f,0f, zone)
+                    addBox(lists[MAT_SOLID], b.x0,b.h,b.z0, b.x0+0.45f,b.h+pH,b.z1, 0.12f,0.01f,0.01f,0f, zone)
+                    addBox(lists[MAT_SOLID], b.x1-0.45f,b.h,b.z0, b.x1,b.h+pH,b.z1, 0.12f,0.01f,0.01f,0f, zone)
                     if (b.h >= 12f && bw >= 9f && bd >= 9f) {
                         val mx = (b.x0 + b.x1) * 0.5f + (rng.nextFloat() - 0.5f) * (bw * 0.25f)
                         val mz = (b.z0 + b.z1) * 0.5f + (rng.nextFloat() - 0.5f) * (bd * 0.25f)
                         val mh = 1.6f + rng.nextFloat() * 1.4f
-                        addBox(
-                            lists[MAT_SOLID],
-                            mx - 2.0f, b.h, mz - 1.6f,
-                            mx + 2.0f, b.h + mh, mz + 1.6f,
-                            0.13f, 0.01f, 0.01f, 0f, zone
-                        )
-                        if (profile == 3 && bw >= 11f && bd >= 11f) {
-                            // Water tank on stilts near opposite roof corner
-                            val tx = b.x0 + 2.6f
-                            val tz = b.z1 - 2.6f
-                            addBox(lists[MAT_SOLID], tx - 0.8f, b.h, tz - 0.8f, tx - 0.6f, b.h + 1.2f, tz - 0.6f, 0.12f, 0f, 0f, 0f, zone)
-                            addBox(lists[MAT_SOLID], tx + 0.6f, b.h, tz - 0.8f, tx + 0.8f, b.h + 1.2f, tz - 0.6f, 0.12f, 0f, 0f, 0f, zone)
-                            addBox(lists[MAT_SOLID], tx - 0.8f, b.h, tz + 0.6f, tx - 0.6f, b.h + 1.2f, tz + 0.8f, 0.12f, 0f, 0f, 0f, zone)
-                            addBox(lists[MAT_SOLID], tx + 0.6f, b.h, tz + 0.6f, tx + 0.8f, b.h + 1.2f, tz + 0.8f, 0.12f, 0f, 0f, 0f, zone)
-                            addBox(lists[MAT_SOLID], tx - 1.05f, b.h + 1.2f, tz - 1.05f, tx + 1.05f, b.h + 2.9f, tz + 1.05f, 0.16f, 0.01f, 0.015f, 0f, zone)
-                        } else {
-                            // Secondary low HVAC condenser box
-                            val hx = b.x1 - 2.4f
-                            val hz = b.z1 - 2.4f
-                            addBox(lists[MAT_SOLID], hx - 1.1f, b.h, hz - 0.9f, hx + 1.1f, b.h + 0.85f, hz + 0.9f, 0.15f, 0.01f, 0.01f, 0f, zone)
-                        }
+                        addBox(lists[MAT_SOLID], mx-2.0f,b.h,mz-1.6f, mx+2.0f,b.h+mh,mz+1.6f, 0.13f,0.01f,0.01f,0f, zone)
                     }
                 }
             }
@@ -448,9 +372,52 @@ internal class CityMesh {
                 val bx = if (profile == 2) (b.x0 + b.x1) * 0.5f else b.x1 - 0.8f
                 val bz = if (profile == 2) (b.z0 + b.z1) * 0.5f else b.z0 + 0.8f
                 val mastH = 1.6f + (idx % 3) * 0.9f
-                addBox(lists[MAT_SOLID], bx - 0.1f, topY, bz - 0.1f, bx + 0.1f, topY + mastH, bz + 0.1f, 0.16f, 0.0f, 0.0f, 0f, zone)
+                addBox(lists[MAT_SOLID], bx-0.1f,topY,bz-0.1f, bx+0.1f,topY+mastH,bz+0.1f, 0.16f,0.0f,0.0f,0f, zone)
                 pointSprites.add(PointSprite(bx, topY + mastH + 0.15f, bz, 12f, 3.0f, idx * 0.91f))
             }
+        }
+
+        // Overhead skybridges
+        val bridges = arrayOf(
+            floatArrayOf(-14.2f, 17.5f, -19.5f, 19.0f, 0.35f, 0.92f, 0.42f),
+            floatArrayOf(-14.2f, 17.5f, -47.0f, 18.6f, 0.95f, 0.25f, 0.48f),
+            floatArrayOf(17.5f, 30.5f, -21.0f, 19.6f, 0.35f, 0.90f, 0.40f)
+        )
+        for ((bi, br) in bridges.withIndex()) {
+            val (x0, x1, zc, yBase, gEmit, bEmit, rTone) = br
+            addBox(lists[MAT_SOLID], x0, yBase, zc - 1.2f, x1, yBase + 2.2f, zc + 1.2f, rTone * 0.22f, gEmit * 0.45f, bEmit * 0.45f, 0f, (bi * 0.31f) % 1f)
+            addBox(lists[MAT_SOLID], x0, yBase + 1.5f, zc + 1.22f, x1, yBase + 1.95f, zc + 1.32f, 0.25f, gEmit * 0.95f, bEmit * 0.95f, 0f, (bi * 0.31f) % 1f)
+        }
+
+        // Emissive vertical neon blade signs
+        for ((idx, b) in buildings.withIndex()) {
+            if (b.h < 15f || b.mat == MAT_LANDMARK || idx % 3 != 0) continue
+            val isCool = (idx % 6) == 0
+            val signH = (b.h * 0.28f).coerceIn(4.5f, 11.0f)
+            val y0 = b.h * 0.42f
+            val sx = b.x1 + 0.35f
+            val sz = (b.z0 + b.z1) * 0.5f
+            addBox(
+                lists[MAT_SOLID],
+                sx - 0.14f, y0, sz - 0.42f,
+                sx + 0.14f, y0 + signH, sz + 0.42f,
+                if (isCool) 0.22f else 0.95f,
+                if (isCool) 0.92f else 0.22f,
+                if (isCool) 0.98f else 0.45f,
+                0f, ((idx * 0.19f) % 1f)
+            )
+        }
+
+        // Distant outer skyline silhouette ring
+        for (i in 0 until 28) {
+            val ang = -140f + i * 11f
+            val rad = 225f + (i % 3) * 28f
+            val cx = cos(Math.toRadians(ang.toDouble())).toFloat() * rad
+            val cz = sin(Math.toRadians(ang.toDouble())).toFloat() * rad - 45f
+            val w = 18f + (i % 4) * 7f
+            val d = 16f + (i % 3) * 6f
+            val h = 34f + ((i * 13) % 36).toFloat()
+            addBox(lists[MAT_SOLID], cx - w * 0.5f, 0f, cz - d * 0.5f, cx + w * 0.5f, h, cz + d * 0.5f, 0.05f, 0.02f, 0.04f, 0f, 0.85f)
         }
 
         var totalFloats = 0
