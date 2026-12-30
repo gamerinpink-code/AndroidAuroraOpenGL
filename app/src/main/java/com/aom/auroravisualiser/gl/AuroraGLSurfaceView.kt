@@ -5,7 +5,7 @@ import android.opengl.GLSurfaceView
 import com.aom.auroravisualiser.audio.AudioEngine
 
 class AuroraGLSurfaceView(context: Context, audioEngine: AudioEngine) : GLSurfaceView(context) {
-    val renderer = AuroraGLRenderer(audioEngine)
+    val renderer = AuroraGLRenderer(context, audioEngine)
 
     init {
         setEGLContextClientVersion(3)
