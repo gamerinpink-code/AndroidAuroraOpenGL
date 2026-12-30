@@ -1240,118 +1240,23 @@ class StarshipMesh {
         )
     }
 
-    // NX-01 final silhouette pass, based on orthographic production-model views.
-    // Preserve the recognisable saucer + twin-boom + outboard nacelle planform.
+    // NX-01's hull is supplied by Nx01Model. This function only provides
+    // audio-reactive warp ribbons and soft nozzle flares in the same local coordinates.
     private fun buildEnterpriseNX01(sb: ShipBuffers) {
-        val g = GeometryBuilder()
-
-        // Primary hull: shallow circular saucer, with a slightly flattened aft edge.
-        val saucerZ = 0.76f
-        val section = listOf(
-            0.025f to -0.010f, 0.12f to -0.030f, 0.27f to -0.040f,
-            0.42f to -0.031f, 0.535f to -0.010f, 0.565f to 0.010f,
-            0.548f to 0.032f, 0.46f to 0.052f, 0.29f to 0.063f,
-            0.12f to 0.064f, 0.025f to 0.060f
+        uploadTrails(
+            sb,
+            listOf(
+                TrailSpec(Vec3(0.270f, 0.055f, -0.500f), 0.016f, 1.35f, 1.34f, 0.54f, 14.0f, 0f),
+                TrailSpec(Vec3(-0.270f, 0.055f, -0.500f), 0.016f, 1.35f, 1.34f, 0.54f, 14.0f, 0f)
+            )
         )
-        val saucer = List(64) { k ->
-            val th = k * g.twoPi / 64f
-            section.map { (r, y) -> Vec3(r * sin(th), 0.19f + y, saucerZ + r * cos(th)) }
-        }
-        g.addRingLoft(saucer, 0f, flipWinding = true)
-
-        // Low-profile bridge dome and lower sensor blister.
-        g.addEllipsoid(0f, 0.273f, 0.77f, 0.132f, 0.034f, 0.15f, 28, 10, 1f, yPow = 0.82f)
-        g.addEllipsoid(0f, 0.105f, 0.77f, 0.108f, 0.025f, 0.12f, 24, 8, 5f)
-
-        // Twin booms begin directly under the aft half of the saucer and run aft.
-        // They are broad, shallow structural fairings, not three separate engine pods.
-        for (side in listOf(-1f, 1f)) {
-            val boom = List(24) { k ->
-                val t = k / 23f
-                val z = -1.08f + t * 1.52f
-                val width = when {
-                    t < 0.18f -> 0.105f + 0.035f * (t / 0.18f)
-                    t < 0.78f -> 0.14f + 0.012f * sin(((t - 0.18f) / 0.60f) * PI.toFloat())
-                    else -> 0.14f - 0.035f * ((t - 0.78f) / 0.22f)
-                }
-                val height = 0.052f + 0.010f * sin(t * PI.toFloat())
-                List(24) { j ->
-                    val (x, y) = g.superellipse(j * g.twoPi / 24f, width, height, 3.2f)
-                    Vec3(side * 0.285f + x, 0.105f + y, z)
-                }
-            }
-            g.addLoft(boom, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 4f)
-        }
-
-        // The symmetrical warp governor is a short, compact bridge between the booms.
-        val governor = List(10) { k ->
-            val t = k / 9f
-            val z = -0.64f + t * 0.40f
-            val rx = 0.085f + 0.018f * sin(t * PI.toFloat())
-            List(20) { j ->
-                val (x, y) = g.superellipse(j * g.twoPi / 20f, rx, 0.055f, 2.9f)
-                Vec3(x, 0.075f + y, z)
-            }
-        }
-        g.addLoft(governor, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 10f)
-
-        // Deflector and forward sensor hardware are tucked beneath the saucer/boom join.
-        g.addDeflectorDish(0f, -0.005f, 0.605f, 0.092f, 0.052f, 0.014f, 5f)
-
-        // Swept pylons rise from the aft boom ends to the two outboard nacelles.
-        for (side in listOf(-1f, 1f)) {
-            val pylon = List(12) { k ->
-                val t = k / 11f
-                val x = side * (0.34f + 0.40f * t)
-                val y = 0.105f + 0.15f * t
-                val z = -0.43f - 0.26f * t
-                val chord = 0.205f - 0.035f * t
-                val thick = 0.020f - 0.004f * t
-                List(18) { j ->
-                    val (yy, zz) = g.superellipse(j * g.twoPi / 18f, thick, chord, 3.0f)
-                    Vec3(x, y + yy, z + zz)
-                }
-            }
-            g.addLoft(pylon, Vec3(-side, 0f, 0f), Vec3(side, 0f, 0f), 6f)
-
-            // Long, narrow nacelles with red forward collectors and split aft caps.
-            val nx = side * 0.755f
-            val nacelle = List(20) { k ->
-                val t = k / 19f
-                val z = -1.52f + t * 1.62f
-                val taper = when {
-                    t < 0.12f -> 0.78f + 0.22f * (t / 0.12f)
-                    t > 0.92f -> 1f - 0.12f * ((t - 0.92f) / 0.08f)
-                    else -> 1f
-                }
-                List(24) { j ->
-                    val (x, y) = g.superellipse(j * g.twoPi / 24f, 0.068f * taper, 0.057f * taper, 3.8f)
-                    Vec3(nx + x, 0.255f + y, z)
-                }
-            }
-            g.addLoft(nacelle, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 7f)
-            g.addEllipsoid(nx, 0.255f, 0.10f, 0.069f, 0.054f, 0.078f, 20, 10, 8f, yPow = 0.82f)
-            val aft = -1.515f
-            val center = g.addVert(Vec3(nx, 0.255f, aft - 0.004f), Vec3(0f, 0f, -1f), 9f)
-            val rim = IntArray(24) { j ->
-                val (x, y) = g.superellipse(j * g.twoPi / 24f, 0.046f, 0.038f, 3.6f)
-                g.addVert(Vec3(nx + x, 0.255f + y, aft), Vec3(0f, 0f, -1f), 9f)
-            }
-            for (j in 0 until 24) g.addTri(center, rim[(j + 1) % 24], rim[j])
-        }
-
-        uploadHull(sb, g)
-        uploadTrails(sb, listOf(
-            TrailSpec(Vec3(0.755f, 0.255f, -1.52f), 0.034f, 1.18f, 3.30f, 0.60f, 12.2f, 0f),
-            TrailSpec(Vec3(-0.755f, 0.255f, -1.52f), 0.034f, 1.18f, 3.30f, 0.60f, 12.2f, 0f)
-        ))
-        uploadBeacons(sb, listOf(
-            Triple(Vec3(0.54f, 0.19f, 0.76f), 0.085f, 0f),
-            Triple(Vec3(-0.54f, 0.19f, 0.76f), 0.085f, 1f),
-            Triple(Vec3(0f, 0.307f, 0.77f), 0.078f, 2f),
-            Triple(Vec3(0.755f, 0.255f, -1.515f), 0.125f, 3f),
-            Triple(Vec3(-0.755f, 0.255f, -1.515f), 0.125f, 3f)
-        ))
+        uploadBeacons(
+            sb,
+            listOf(
+                Triple(Vec3(0.270f, 0.055f, -0.500f), 0.042f, 3f),
+                Triple(Vec3(-0.270f, 0.055f, -0.500f), 0.042f, 3f)
+            )
+        )
     }
 
 }
