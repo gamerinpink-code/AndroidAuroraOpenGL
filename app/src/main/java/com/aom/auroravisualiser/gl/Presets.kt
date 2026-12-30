@@ -556,15 +556,15 @@ object Presets {
             vec2 tangDir = vec2(-radialDir.y, radialDir.x);
 
             // Fine distant pinpricks remain visible between the larger warp streaks.
-            vec2 dustSpace = tunnelPlane * 54.0 + vec2(7.1, uStarFlowPhase * 3.0);
+            vec2 dustSpace = tunnelPlane * 62.0 + vec2(7.1, uStarFlowPhase * 3.0);
             vec2 dustId = floor(dustSpace);
             vec2 dustCell = fract(dustSpace) - 0.5;
             float dustRnd = hash21(dustId);
-            if (dustRnd > 0.965) {
+            if (dustRnd > 0.945) {
                 vec2 dustOffset = vec2(hash21(dustId + 8.7), hash21(dustId + 31.4)) - 0.5;
                 float dustTwinkle = 0.72 + 0.28 * sin(uPhase * (1.2 + dustRnd) + dustRnd * 47.0);
-                float dustMask = softStar(dustCell - dustOffset * 0.72, 0.090);
-                col += mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.68) * dustMask * dustTwinkle * 0.27;
+                float dustMask = softStar(dustCell - dustOffset * 0.72, 0.100);
+                col += mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.68) * dustMask * dustTwinkle * 0.34;
             }
 
             float ringStarBoost = 0.0;
@@ -591,26 +591,26 @@ object Presets {
             for (int layer = 0; layer < 5; layer++) {
                 float fl = float(layer);
                 float depth = fract(fl * 0.20 + uStarFlowPhase);
-                float zScale = mix(20.0, 1.10, depth);
+                float zScale = mix(23.0, 1.10, depth);
                 float fade = smoothstep(0.015, 0.15, depth) * (1.0 - smoothstep(0.86, 1.0, depth));
                 vec2 starSpace = tunnelPlane * zScale + fl * 19.7;
                 vec2 id = floor(starSpace);
                 vec2 gv = fract(starSpace) - 0.5;
                 float rnd = hash21(id + fl * 11.3);
 
-                if (rnd > 0.49) {
+                if (rnd > 0.43) {
                     vec2 offset = vec2(rnd - 0.5, fract(rnd * 27.3) - 0.5) * 0.66;
                     vec2 delta = gv - offset;
                     float along = dot(delta, radialDir);
                     float perp = dot(delta, tangDir);
                     float depthBoost = mix(0.72, 1.24, depth);
-                    float streakLen = (0.028 + depth * (0.165 + bassC * 0.155 + beatC * 0.125) * min(rad, 1.8) * 1.55) * streakBoost * depthBoost;
-                    float width = mix(0.012, 0.026, depth) * (1.0 + surgeC * 0.18);
+                    float streakLen = (0.028 + depth * (0.165 + bassC * 0.155 + beatC * 0.125) * min(rad, 1.8) * 1.80) * streakBoost * depthBoost;
+                    float width = mix(0.013, 0.028, depth) * (1.0 + surgeC * 0.18);
                     float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
                     float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
                     float hotCore = (1.0 - smoothstep(0.0, width * 0.34, dStreak)) * fade;
                     vec3 starTint = (rnd > 0.91) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.62));
-                    float boost = (1.22 + highC * 0.58 + beatC * 0.48 + ringStarBoost * 0.36 + surgeC * 0.48) * depthBoost;
+                    float boost = (1.32 + highC * 0.62 + beatC * 0.52 + ringStarBoost * 0.38 + surgeC * 0.52) * depthBoost;
                     col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost;
                 }
             }
