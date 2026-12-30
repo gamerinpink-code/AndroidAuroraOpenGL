@@ -512,10 +512,16 @@ object Presets {
             return fract(p.x * p.y);
         }
 
+        float softStar(vec2 q, float radius) {
+            float d = length(q);
+            float core = 1.0 - smoothstep(radius * 0.22, radius, d);
+            float halo = exp(-d * (7.0 / max(radius, 0.001))) * 0.22;
+            return core + halo;
+        }
+
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
             vec3 rd = normalize(uCamRight * uv.x + uCamUp * uv.y + uCamFwd * uFovScale);
-
             vec3 rdW = vec3(dot(rd, uWarpRight), dot(rd, uWarpUp), dot(rd, uWarpFwd));
             vec2 tunnelPlane = rdW.xy / max(rdW.z, 0.24);
             float rad = length(tunnelPlane);
@@ -526,7 +532,14 @@ object Presets {
             float surgeC = clamp(uWarpSurge, 0.0, 2.2);
             float flashC = clamp(uWarpFlash, 0.0, 1.2);
 
+            // Deep-space foundation: a restrained colour haze gives the tunnel depth
+            // without washing out the OLED-black outer field.
             vec3 col = vec3(0.0);
+            float haze = exp(-rad * 1.72);
+            float hazeRidge = exp(-pow((rad - 0.24) * 3.1, 2.0));
+            vec3 deepTint = mix(uPalette[0], uPalette[3], 0.30);
+            col += deepTint * haze * (0.018 + bassC * 0.012);
+            col += mix(uPalette[2], uPalette[1], 0.42) * hazeRidge * (0.025 + highC * 0.018);
 
             vec3 coreWarpCol = mix(uPalette[1], vec3(0.92, 0.97, 1.0), 0.58);
             vec3 haloWarpCol = mix(uPalette[2], uPalette[3], 0.42);
@@ -540,6 +553,19 @@ object Presets {
             }
 
             vec2 radialDir = (rad > 0.0001) ? (tunnelPlane / rad) : vec2(0.0, 1.0);
+            vec2 tangDir = vec2(-radialDir.y, radialDir.x);
+
+            // Fine distant pinpricks remain visible between the larger warp streaks.
+            vec2 dustSpace = tunnelPlane * 54.0 + vec2(7.1, uStarFlowPhase * 3.0);
+            vec2 dustId = floor(dustSpace);
+            vec2 dustCell = fract(dustSpace) - 0.5;
+            float dustRnd = hash21(dustId);
+            if (dustRnd > 0.965) {
+                vec2 dustOffset = vec2(hash21(dustId + 8.7), hash21(dustId + 31.4)) - 0.5;
+                float dustTwinkle = 0.72 + 0.28 * sin(uPhase * (1.2 + dustRnd) + dustRnd * 47.0);
+                float dustMask = softStar(dustCell - dustOffset * 0.72, 0.075);
+                col += mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.68) * dustMask * dustTwinkle * 0.20;
+            }
 
             float ringStarBoost = 0.0;
             for (int i = 0; i < 2; i++) {
@@ -552,52 +578,50 @@ object Presets {
                     float effW = (dist > 0.0) ? (w * 0.95) : (w * 1.45);
                     float shell = exp(-(dist * dist) / (effW * effW));
                     float radFade = 1.0 - smoothstep(0.30, 0.78, r);
-                    float breakup = 0.72 + 0.28 * sin(radialDir.x * 3.1 + age * 4.2)
-                        - cos(radialDir.y * 2.7 - uPhase * 0.35);
-
+                    float breakup = 0.78 + 0.22 * sin(radialDir.x * 3.1 + age * 4.2)
+                        * cos(radialDir.y * 2.7 - uPhase * 0.35);
                     vec3 ringTint = mix(uPalette[3], uPalette[1], 0.38 * (1.0 - age));
                     ringTint = mix(ringTint, uPalette[2], age * 0.22);
-
-                    col += ringTint * shell * breakup * radFade * amp * 0.14;
+                    col += ringTint * shell * breakup * radFade * amp * 0.16;
                     ringStarBoost += shell * radFade * amp;
                 }
             }
-            vec2 tangDir = vec2(-radialDir.y, radialDir.x);
 
-            float streakBoost = 1.0 + surgeC * 1.95;
+            float streakBoost = 1.0 + surgeC * 1.75;
             for (int layer = 0; layer < 5; layer++) {
                 float fl = float(layer);
                 float depth = fract(fl * 0.20 + uStarFlowPhase);
-                float zScale = mix(19.0, 1.05, depth);
-                float fade = smoothstep(0.0, 0.14, depth) * (1.0 - smoothstep(0.84, 1.0, depth));
-
+                float zScale = mix(20.0, 1.10, depth);
+                float fade = smoothstep(0.015, 0.15, depth) * (1.0 - smoothstep(0.86, 1.0, depth));
                 vec2 starSpace = tunnelPlane * zScale + fl * 19.7;
                 vec2 id = floor(starSpace);
                 vec2 gv = fract(starSpace) - 0.5;
                 float rnd = hash21(id + fl * 11.3);
 
-                if (rnd > 0.58) {
+                if (rnd > 0.57) {
                     vec2 offset = vec2(rnd - 0.5, fract(rnd * 27.3) - 0.5) * 0.66;
                     vec2 delta = gv - offset;
                     float along = dot(delta, radialDir);
                     float perp = dot(delta, tangDir);
-
-                    float streakLen = (0.026 + depth * (0.145 + bassC * 0.160 + beatC * 0.140) * min(rad, 1.8) * 1.50) * streakBoost;
-                    float width = mix(0.013, 0.025, depth) * (1.0 + surgeC * 0.18);
+                    float depthBoost = mix(0.72, 1.24, depth);
+                    float streakLen = (0.020 + depth * (0.135 + bassC * 0.135 + beatC * 0.105) * min(rad, 1.8) * 1.45) * streakBoost * depthBoost;
+                    float width = mix(0.010, 0.022, depth) * (1.0 + surgeC * 0.16);
                     float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
                     float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
-                    float hotCore = (1.0 - smoothstep(0.0, width * 0.40, dStreak)) * fade;
-
-                    vec3 starTint = (rnd > 0.90) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.62));
-                    float boost = 1.18 + highC * 0.62 + beatC * 0.55 + ringStarBoost * 0.36 + surgeC * 0.48;
+                    float hotCore = (1.0 - smoothstep(0.0, width * 0.34, dStreak)) * fade;
+                    vec3 starTint = (rnd > 0.91) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.62));
+                    float boost = (1.05 + highC * 0.52 + beatC * 0.42 + ringStarBoost * 0.32 + surgeC * 0.42) * depthBoost;
                     col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost;
                 }
             }
 
+            // A thin radial glint makes the central flight corridor read as a bright vanishing point.
+            float axisGlow = exp(-abs(rad) * 15.0);
+            col += coreWarpCol * axisGlow * (0.035 + flashC * 0.12);
             col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
         }
-    """
+    """"
 
     const val STARSHIP_VERTEX_SHADER = """#version 300 es
         layout(location = 0) in vec3 aPos;
