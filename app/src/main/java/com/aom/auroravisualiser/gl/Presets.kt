@@ -813,12 +813,26 @@ object Presets {
                     : mix(0.86, 1.11, panel) * (1.0 - seamZ * 0.10);
             }
 
+            // Fine-grain hull finish: subtle plate variation and hairline seams.
+            vec2 hullUv = (part < 1.5)
+                ? vec2(atan(p.x, p.z - ((ship < 0.5) ? 0.44 : 0.58)) * 7.0,
+                       length(vec2(p.x, (p.z - ((ship < 0.5) ? 0.44 : 0.58)) * 0.82)) * 22.0)
+                : vec2(p.z * 17.0 + atan(p.y, p.x) * 1.8, atan(p.y, p.x) * 13.0);
+            vec2 plateId = floor(hullUv);
+            float plateTone = hash21(plateId + ship * 17.3);
+            float plateSeamA = smoothstep(0.965, 1.0, abs(fract(hullUv.x) - 0.5) * 2.0);
+            float plateSeamB = smoothstep(0.972, 1.0, abs(fract(hullUv.y) - 0.5) * 2.0);
+            float microGrain = hash21(floor(hullUv * 5.0) + vec2(ship * 31.0, part * 7.0));
+            float hullDetail = mix(0.965, 1.035, plateTone)
+                * (1.0 - max(plateSeamA, plateSeamB) * 0.075)
+                * mix(0.992, 1.008, microGrain);
+
             vec3 rawHull = (ship < 0.5) ? vec3(0.58, 0.64, 0.74)
                          : (ship < 1.5) ? vec3(0.71, 0.74, 0.78)
                          : (ship < 2.5) ? vec3(0.66, 0.70, 0.77)
                          : vec3(0.68, 0.56, 0.46);
             float palTintAmt = ((ship > 0.5 && ship < 1.5) || ship > 2.5) ? 0.08 : 0.13;
-            vec3 baseHull = mix(rawHull, uPalette[2], palTintAmt) * hullAztec;
+            vec3 baseHull = mix(rawHull, uPalette[2], palTintAmt) * hullAztec * hullDetail;
             if (abs(part - 2.0) < 0.2) {
                 baseHull *= 0.74;
             } else if (abs(part - 6.0) < 0.2) {
@@ -849,6 +863,9 @@ object Presets {
             float spec = sp16 * sp16;
             float fr = clamp(1.0 - max(dot(nW, viewDir), 0.0), 0.0, 1.0);
             float fresnel = fr * fr * fr;
+            float satinSpec = pow(max(dot(reflect(-fillDir, nW), viewDir), 0.0), 7.0)
+                * (0.10 + plateTone * 0.08);
+            float panelEdgeLight = max(plateSeamA, plateSeamB) * (0.08 + keyDiff * 0.10);
 
             vec3 pivSym = vec3(abs(vPivPos.x), vPivPos.y, vPivPos.z);
             vec3 nacCenter;
@@ -882,8 +899,10 @@ object Presets {
             vec3 litCol = baseHull * (minAmbient + keyDiff * 0.80 + fillDiff) * ao
                         + enginePlasmaCol * baseHull * plasmaBounce * (ship > 0.5 && ship < 1.5 ? 0.42 : 0.86)
                         + defBounceTint * baseHull * defBounce * 0.52
-                        + vec3(0.93, 0.97, 1.0) * spec * (0.72 + uHigh * 0.26) * ao
-                        + mix(uPalette[2], vec3(0.78, 0.90, 1.0), 0.55) * fresnel * (0.36 + uHigh * 0.24);
+                        + vec3(0.93, 0.97, 1.0) * spec * (0.62 + uHigh * 0.22) * ao
+                        + vec3(0.68, 0.80, 0.94) * satinSpec * ao
+                        + mix(uPalette[2], vec3(0.78, 0.90, 1.0), 0.55) * fresnel * (0.30 + uHigh * 0.20)
+                        + mix(uPalette[2], vec3(0.72, 0.82, 0.94), 0.45) * panelEdgeLight * ao;
 
             vec3 emissive = vec3(0.0);
 
