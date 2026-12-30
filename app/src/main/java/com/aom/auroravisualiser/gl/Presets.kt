@@ -563,8 +563,8 @@ object Presets {
             if (dustRnd > 0.965) {
                 vec2 dustOffset = vec2(hash21(dustId + 8.7), hash21(dustId + 31.4)) - 0.5;
                 float dustTwinkle = 0.72 + 0.28 * sin(uPhase * (1.2 + dustRnd) + dustRnd * 47.0);
-                float dustMask = softStar(dustCell - dustOffset * 0.72, 0.075);
-                col += mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.68) * dustMask * dustTwinkle * 0.20;
+                float dustMask = softStar(dustCell - dustOffset * 0.72, 0.090);
+                col += mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.68) * dustMask * dustTwinkle * 0.27;
             }
 
             float ringStarBoost = 0.0;
@@ -587,7 +587,7 @@ object Presets {
                 }
             }
 
-            float streakBoost = 1.0 + surgeC * 1.75;
+            float streakBoost = 1.0 + surgeC * 1.90;
             for (int layer = 0; layer < 5; layer++) {
                 float fl = float(layer);
                 float depth = fract(fl * 0.20 + uStarFlowPhase);
@@ -598,19 +598,19 @@ object Presets {
                 vec2 gv = fract(starSpace) - 0.5;
                 float rnd = hash21(id + fl * 11.3);
 
-                if (rnd > 0.57) {
+                if (rnd > 0.49) {
                     vec2 offset = vec2(rnd - 0.5, fract(rnd * 27.3) - 0.5) * 0.66;
                     vec2 delta = gv - offset;
                     float along = dot(delta, radialDir);
                     float perp = dot(delta, tangDir);
                     float depthBoost = mix(0.72, 1.24, depth);
-                    float streakLen = (0.020 + depth * (0.135 + bassC * 0.135 + beatC * 0.105) * min(rad, 1.8) * 1.45) * streakBoost * depthBoost;
-                    float width = mix(0.010, 0.022, depth) * (1.0 + surgeC * 0.16);
+                    float streakLen = (0.028 + depth * (0.165 + bassC * 0.155 + beatC * 0.125) * min(rad, 1.8) * 1.55) * streakBoost * depthBoost;
+                    float width = mix(0.012, 0.026, depth) * (1.0 + surgeC * 0.18);
                     float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
                     float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
                     float hotCore = (1.0 - smoothstep(0.0, width * 0.34, dStreak)) * fade;
                     vec3 starTint = (rnd > 0.91) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.62));
-                    float boost = (1.05 + highC * 0.52 + beatC * 0.42 + ringStarBoost * 0.32 + surgeC * 0.42) * depthBoost;
+                    float boost = (1.22 + highC * 0.58 + beatC * 0.48 + ringStarBoost * 0.36 + surgeC * 0.48) * depthBoost;
                     col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost;
                 }
             }
@@ -823,9 +823,9 @@ object Presets {
             float plateSeamA = smoothstep(0.965, 1.0, abs(fract(hullUv.x) - 0.5) * 2.0);
             float plateSeamB = smoothstep(0.972, 1.0, abs(fract(hullUv.y) - 0.5) * 2.0);
             float microGrain = hash21(floor(hullUv * 5.0) + vec2(ship * 31.0, part * 7.0));
-            float hullDetail = mix(0.965, 1.035, plateTone)
-                * (1.0 - max(plateSeamA, plateSeamB) * 0.075)
-                * mix(0.992, 1.008, microGrain);
+            float hullDetail = mix(0.88, 1.14, plateTone)
+                * (1.0 - max(plateSeamA, plateSeamB) * 0.20)
+                * mix(0.985, 1.015, microGrain);
 
             vec3 rawHull = (ship < 0.5) ? vec3(0.58, 0.64, 0.74)
                          : (ship < 1.5) ? vec3(0.71, 0.74, 0.78)
@@ -864,8 +864,8 @@ object Presets {
             float fr = clamp(1.0 - max(dot(nW, viewDir), 0.0), 0.0, 1.0);
             float fresnel = fr * fr * fr;
             float satinSpec = pow(max(dot(reflect(-fillDir, nW), viewDir), 0.0), 7.0)
-                * (0.10 + plateTone * 0.08);
-            float panelEdgeLight = max(plateSeamA, plateSeamB) * (0.08 + keyDiff * 0.10);
+                * (0.18 + plateTone * 0.14);
+            float panelEdgeLight = max(plateSeamA, plateSeamB) * (0.18 + keyDiff * 0.20);
 
             vec3 pivSym = vec3(abs(vPivPos.x), vPivPos.y, vPivPos.z);
             vec3 nacCenter;
@@ -880,7 +880,7 @@ object Presets {
             }
             float dNacLight = length(pivSym - nacCenter);
             float plasmaBounce = (dNacLight < 2.2)
-                ? exp(-dNacLight * 2.05) * (0.68 + uBass * 0.46 + uBeat * 0.62 + warpBoost * 0.55)
+                ? exp(-dNacLight * 2.05) * (0.82 + uBass * 0.52 + uBeat * 0.68 + warpBoost * 0.72)
                 : 0.0;
 
             vec3 defCenter = (ship < 0.5) ? vec3(0.0, -0.05, 0.49)
