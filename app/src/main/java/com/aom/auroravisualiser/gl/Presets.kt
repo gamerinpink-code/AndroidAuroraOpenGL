@@ -715,6 +715,8 @@ object Presets {
         }
 
         vec4 sampleShipDecal(float ship, float part, vec3 p, vec3 nLoc) {
+            // NX-01 uses its own clean hull finish; the four-band legacy decal atlas ends at Discovery.
+            if (ship > 3.5) return vec4(0.0);
             float col = mod(ship, 2.0);
             float row = floor(ship * 0.5);
             float bandLeftU = (col * 1024.0) / 2048.0;
