@@ -621,7 +621,7 @@ object Presets {
             col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
         }
-    """"
+    """
 
     const val STARSHIP_VERTEX_SHADER = """#version 300 es
         layout(location = 0) in vec3 aPos;
