@@ -22,14 +22,16 @@ class StarshipMesh {
         const val SHIP_ENTERPRISE_TOS = 1
         const val SHIP_ENTERPRISE_D = 2
         const val SHIP_DISCOVERY = 3
+        const val SHIP_ENTERPRISE_NX01 = 4
 
         val FLEET = arrayOf(
             ShipSpec(SHIP_VOYAGER, "U.S.S. Voyager", "NCC-74656", "Intrepid-class", 5.05f),
             ShipSpec(SHIP_ENTERPRISE_TOS, "U.S.S. Enterprise", "NCC-1701", "Constitution-class", 5.38f),
             ShipSpec(SHIP_ENTERPRISE_D, "U.S.S. Enterprise-D", "NCC-1701-D", "Galaxy-class", 5.65f),
-            ShipSpec(SHIP_DISCOVERY, "U.S.S. Discovery", "NCC-1031", "Crossfield-class", 6.08f)
+            ShipSpec(SHIP_DISCOVERY, "U.S.S. Discovery", "NCC-1031", "Crossfield-class", 6.08f),
+            ShipSpec(SHIP_ENTERPRISE_NX01, "Enterprise NX-01", "NX-01", "NX-class", 5.35f)
         )
-        const val SHIP_COUNT = 4
+        const val SHIP_COUNT = 5
 
         const val NACELLE_HINGE_X = 0.23f
         const val NACELLE_HINGE_Y = -0.02f
@@ -348,6 +350,7 @@ class StarshipMesh {
         buildEnterpriseTos(ships[SHIP_ENTERPRISE_TOS])
         buildEnterpriseD(ships[SHIP_ENTERPRISE_D])
         buildDiscovery(ships[SHIP_DISCOVERY])
+        buildEnterpriseNX01(ships[SHIP_ENTERPRISE_NX01])
     }
 
     fun drawHull(shipIndex: Int) {
@@ -1236,4 +1239,100 @@ class StarshipMesh {
             )
         )
     }
+
+    // Archer-era NX-class: compact saucer, swept secondary hull and underslung twin nacelles.
+    private fun buildEnterpriseNX01(sb: ShipBuffers) {
+        val g = GeometryBuilder()
+        val pi = PI.toFloat()
+        // Flattened forward saucer with a tapered aft shoulder.
+        val saucerRings = List(18) { k ->
+            val t = k / 17f
+            val z = 0.34f + t * 0.88f
+            val env = max(0f, sin(t * pi))
+            val rx = 0.10f + 0.43f * env.pow(0.62f)
+            val ry = 0.018f + 0.055f * env.pow(0.72f)
+            List(28) { j ->
+                val (x, y) = g.superellipse((j / 28f) * g.twoPi, rx, ry, 2.55f)
+                Vec3(x, 0.20f + y, z)
+            }
+        }
+        g.addLoft(saucerRings, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 0f)
+
+        // Raised bridge dome and forward sensor cap.
+        g.addEllipsoid(0f, 0.267f, 0.91f, 0.105f, 0.035f, 0.13f, 20, 10, 1f)
+        g.addEllipsoid(0f, 0.205f, 1.205f, 0.075f, 0.035f, 0.045f, 16, 8, 5f)
+
+        // Narrow connecting neck and long, tapered secondary hull.
+        val neck = List(8) { k ->
+            val t = k / 7f
+            val z = 0.02f + t * 0.52f
+            val rx = 0.10f + 0.07f * t
+            List(16) { j ->
+                val (x, y) = g.superellipse((j / 16f) * g.twoPi, rx, 0.035f, 2.8f)
+                Vec3(x, 0.095f + y, z)
+            }
+        }
+        g.addLoft(neck, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 2f)
+
+        val hull = List(20) { k ->
+            val t = k / 19f
+            val z = -1.02f + t * 1.25f
+            val rx = when {
+                t < 0.28f -> 0.10f + 0.13f * (t / 0.28f)
+                t < 0.78f -> 0.23f + 0.10f * ((t - 0.28f) / 0.50f)
+                else -> 0.33f - 0.17f * ((t - 0.78f) / 0.22f)
+            }
+            val top = 0.10f + 0.025f * sin(t * pi)
+            val bottom = -0.10f - 0.045f * sin(t * pi)
+            val cy = (top + bottom) * 0.5f
+            val hh = (top - bottom) * 0.5f
+            List(20) { j ->
+                val (x, y) = g.superellipse((j / 20f) * g.twoPi, rx, hh, 2.7f)
+                Vec3(x, cy + y, z)
+            }
+        }
+        g.addLoft(hull, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 4f)
+        g.addDeflectorDish(0f, -0.012f, 0.235f, 0.105f, 0.065f, 0.018f, 5f)
+
+        // Swept pylons and two long, narrow underslung nacelles.
+        for (mirror in listOf(false, true)) {
+            val rings = List(10) { k ->
+                val t = k / 9f
+                val center = Vec3(0.20f + 0.49f * t, -0.035f - 0.08f * t, -0.36f - 0.12f * t)
+                val chord = 0.22f - 0.07f * t
+                List(14) { j ->
+                    val (y, z) = g.superellipse((j / 14f) * g.twoPi, 0.022f, chord, 2.8f)
+                    Vec3(center.x, center.y + y, center.z + z)
+                }
+            }
+            g.addLoft(rings, Vec3(-1f, 0f, 0f), Vec3(1f, 0f, 0f), 6f, mirrorX = mirror)
+        }
+
+        for (mirror in listOf(false, true)) {
+            val rings = List(14) { k ->
+                val t = k / 13f
+                val z = -1.52f + t * 1.18f
+                val width = 0.075f * (0.78f + 0.22f * t)
+                val height = 0.055f * (0.78f + 0.22f * t)
+                List(18) { j ->
+                    val (x, y) = g.superellipse((j / 18f) * g.twoPi, width, height, 3.2f)
+                    Vec3(0.68f + x, -0.12f + y, z)
+                }
+            }
+            g.addLoft(rings, Vec3(0f, 0f, -1f), Vec3(0f, 0f, 1f), 7f, mirrorX = mirror)
+            g.addEllipsoid(0.68f * (if (mirror) -1f else 1f), -0.12f, -1.54f, 0.072f, 0.052f, 0.09f, 16, 8, 8f)
+        }
+
+        uploadHull(sb, g)
+        uploadTrails(sb, listOf(
+            TrailSpec(Vec3(0.68f, -0.12f, -1.56f), 0.048f, 1.35f, 3.8f, 0.55f, 13.0f, 0f),
+            TrailSpec(Vec3(-0.68f, -0.12f, -1.56f), 0.048f, 1.35f, 3.8f, 0.55f, 13.0f, 0f)
+        ))
+        uploadBeacons(sb, listOf(
+            Triple(Vec3(0.68f, -0.12f, -1.57f), 0.16f, 3f),
+            Triple(Vec3(-0.68f, -0.12f, -1.57f), 0.16f, 3f),
+            Triple(Vec3(0f, 0.29f, 0.91f), 0.08f, 2f)
+        ))
+    }
+
 }
