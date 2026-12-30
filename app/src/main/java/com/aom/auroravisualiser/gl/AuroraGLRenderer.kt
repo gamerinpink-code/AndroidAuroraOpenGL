@@ -1,5 +1,6 @@
 package com.aom.auroravisualiser.gl
 
+import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
@@ -12,7 +13,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.*
 import kotlin.random.Random
 
-class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Renderer {
+class AuroraGLRenderer(private val context: Context, private val audioEngine: AudioEngine) : GLSurfaceView.Renderer {
 
     companion object {
         private const val FIREFLY_PRESET_INDEX = 3
@@ -121,6 +122,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
     // Native 3D Starship GLES 3.0 programs & mesh (Stardust Warp preset)
     private val starshipMesh = StarshipMesh()
+    private val nx01Model = Nx01Model(context)
+    private val shipRenderMatrix = FloatArray(16)
     // Native 3D baked Neon City renderer (Neon City preset v29)
     private val neonCityRenderer = NeonCityRenderer()
 
@@ -315,6 +318,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             beaconBassLoc = -1; beaconBeatLoc = -1; beaconPaletteLoc = -1
         }
         starshipMesh.init()
+        nx01Model.init()
         starshipDecalTex = runCatching { StarshipDecalAtlas.createAtlasTexture() }.getOrElse { buildDecalAtlasTexture() }
         neonCityRenderer.init()
 
@@ -747,6 +751,12 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val sinPhase15 = sin(shipPhase * 1.5f)
         val effectiveBass = (bass + warpStreakBoost * 0.25f).coerceAtMost(2.5f)
         val effectiveBeat = (beat + warpStreakBoost * 0.35f).coerceAtMost(2.5f)
+        val isNX01 = starshipIndex == StarshipMesh.SHIP_ENTERPRISE_NX01
+
+        // Keep the flight matrix untouched for the warp background. The imported
+        // NX-01 asset is normalized to one unit bow-to-stern, so scale only its render matrix.
+        System.arraycopy(shipModelMatrix, 0, shipRenderMatrix, 0, 16)
+        if (isNX01) Matrix.scaleM(shipRenderMatrix, 0, 2.70f, 2.70f, 2.70f)
 
         // Pass A: Opaque 3D Starship hull (depth write + backface culling!)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -757,30 +767,40 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glFrontFace(GLES30.GL_CCW)
         GLES30.glDisable(GLES30.GL_BLEND)
 
-        GLES30.glUseProgram(starshipProgram)
-        if (shipViewProjLoc >= 0) GLES30.glUniformMatrix4fv(shipViewProjLoc, 1, false, viewProjMatrix, 0)
-        if (shipModelLoc >= 0) GLES30.glUniformMatrix4fv(shipModelLoc, 1, false, shipModelMatrix, 0)
-        if (shipNacelleCSLoc >= 0) GLES30.glUniform2f(shipNacelleCSLoc, nacCos, nacSin)
-        if (shipCamPosLoc >= 0) GLES30.glUniform3f(shipCamPosLoc, camPosX, camPosY, camPosZ)
-        if (shipSinPhase15Loc >= 0) GLES30.glUniform1f(shipSinPhase15Loc, sinPhase15)
-        if (shipFlowTimeLoc >= 0) GLES30.glUniform1f(shipFlowTimeLoc, flowTime)
-        if (shipBassLoc >= 0) GLES30.glUniform1f(shipBassLoc, effectiveBass)
-        if (shipMidLoc >= 0) GLES30.glUniform1f(shipMidLoc, mid)
-        if (shipHighLoc >= 0) GLES30.glUniform1f(shipHighLoc, high)
-        if (shipBeatLoc >= 0) GLES30.glUniform1f(shipBeatLoc, effectiveBeat)
-        if (shipPaletteLoc >= 0) GLES30.glUniform3fv(shipPaletteLoc, 4, palette, 0)
-        if (shipTypeLoc >= 0) GLES30.glUniform1f(shipTypeLoc, starshipIndex.toFloat())
-        if (starshipDecalTex != 0 && shipDecalAtlasLoc >= 0) {
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, starshipDecalTex)
-            GLES30.glUniform1i(shipDecalAtlasLoc, 1)
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        }
         if (warpPhase <= 0.92f) {
-            starshipMesh.drawHull(starshipIndex)
+            if (isNX01) {
+                // Gemini's multi-part NX-01 mesh and PBR maps are rendered by their own
+                // material-aware pipeline; no Discovery geometry or legacy decals involved.
+                nx01Model.draw(
+                    viewProjMatrix, shipRenderMatrix,
+                    camPosX, camPosY, camPosZ,
+                    flowTime, effectiveBass, effectiveBeat
+                )
+            } else {
+                GLES30.glUseProgram(starshipProgram)
+                if (shipViewProjLoc >= 0) GLES30.glUniformMatrix4fv(shipViewProjLoc, 1, false, viewProjMatrix, 0)
+                if (shipModelLoc >= 0) GLES30.glUniformMatrix4fv(shipModelLoc, 1, false, shipRenderMatrix, 0)
+                if (shipNacelleCSLoc >= 0) GLES30.glUniform2f(shipNacelleCSLoc, nacCos, nacSin)
+                if (shipCamPosLoc >= 0) GLES30.glUniform3f(shipCamPosLoc, camPosX, camPosY, camPosZ)
+                if (shipSinPhase15Loc >= 0) GLES30.glUniform1f(shipSinPhase15Loc, sinPhase15)
+                if (shipFlowTimeLoc >= 0) GLES30.glUniform1f(shipFlowTimeLoc, flowTime)
+                if (shipBassLoc >= 0) GLES30.glUniform1f(shipBassLoc, effectiveBass)
+                if (shipMidLoc >= 0) GLES30.glUniform1f(shipMidLoc, mid)
+                if (shipHighLoc >= 0) GLES30.glUniform1f(shipHighLoc, high)
+                if (shipBeatLoc >= 0) GLES30.glUniform1f(shipBeatLoc, effectiveBeat)
+                if (shipPaletteLoc >= 0) GLES30.glUniform3fv(shipPaletteLoc, 4, palette, 0)
+                if (shipTypeLoc >= 0) GLES30.glUniform1f(shipTypeLoc, starshipIndex.toFloat())
+                if (starshipDecalTex != 0 && shipDecalAtlasLoc >= 0) {
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, starshipDecalTex)
+                    GLES30.glUniform1i(shipDecalAtlasLoc, 1)
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                }
+                starshipMesh.drawHull(starshipIndex)
+            }
         }
 
-        // Pass B: Additive 3D camera-facing curved warp trail ribbons & impulse plumes (depth occluded!)
+        // Pass B: Additive 3D camera-facing curved warp trail ribbons & impulse plumes.
         GLES30.glDepthMask(false)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -788,7 +808,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
         GLES30.glUseProgram(warpTrailProgram)
         if (trailViewProjLoc >= 0) GLES30.glUniformMatrix4fv(trailViewProjLoc, 1, false, viewProjMatrix, 0)
-        if (trailModelLoc >= 0) GLES30.glUniformMatrix4fv(trailModelLoc, 1, false, shipModelMatrix, 0)
+        if (trailModelLoc >= 0) GLES30.glUniformMatrix4fv(trailModelLoc, 1, false, shipRenderMatrix, 0)
         if (trailNacelleCSLoc >= 0) GLES30.glUniform2f(trailNacelleCSLoc, nacCos, nacSin)
         if (trailTurnCurveLoc >= 0) GLES30.glUniform2f(trailTurnCurveLoc, turnCurveX, turnCurveY)
         if (trailCamPosLoc >= 0) GLES30.glUniform3f(trailCamPosLoc, camPosX, camPosY, camPosZ)
@@ -800,10 +820,10 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         if (trailShipTypeLoc >= 0) GLES30.glUniform1f(trailShipTypeLoc, starshipIndex.toFloat())
         starshipMesh.drawTrails(starshipIndex)
 
-        // Pass C: Additive depth-occluded navigation beacons, strobes & nozzle core flares
+        // Pass C: Additive depth-occluded navigation beacons and nozzle core flares.
         GLES30.glUseProgram(beaconProgram)
         if (beaconViewProjLoc >= 0) GLES30.glUniformMatrix4fv(beaconViewProjLoc, 1, false, viewProjMatrix, 0)
-        if (beaconModelLoc >= 0) GLES30.glUniformMatrix4fv(beaconModelLoc, 1, false, shipModelMatrix, 0)
+        if (beaconModelLoc >= 0) GLES30.glUniformMatrix4fv(beaconModelLoc, 1, false, shipRenderMatrix, 0)
         if (beaconNacelleCSLoc >= 0) GLES30.glUniform2f(beaconNacelleCSLoc, nacCos, nacSin)
         if (beaconCamRightLoc >= 0) GLES30.glUniform3f(beaconCamRightLoc, rightX, rightY, rightZ)
         if (beaconCamUpLoc >= 0) GLES30.glUniform3f(beaconCamUpLoc, upX, upY, upZ)
@@ -815,7 +835,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         if (beaconShipTypeLoc >= 0) GLES30.glUniform1f(beaconShipTypeLoc, starshipIndex.toFloat())
         starshipMesh.drawBeacons(starshipIndex)
 
-        // Restore clean defaults for subsequent frames & preset switches
+        // Restore clean defaults for subsequent frames and preset switches.
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
