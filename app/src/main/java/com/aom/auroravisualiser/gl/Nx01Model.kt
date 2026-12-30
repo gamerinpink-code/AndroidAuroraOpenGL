@@ -55,6 +55,10 @@ class Nx01Model(private val context: Context) {
     private var flowTimeLoc = -1
     private var bassLoc = -1
     private var beatLoc = -1
+    private var positionMinLoc = -1
+    private var positionExtentLoc = -1
+    private val positionMin = FloatArray(3)
+    private val positionExtent = FloatArray(3)
 
     private val materials = arrayOf(
         Material(floatArrayOf(1f, 1f, 1f, 1f), floatArrayOf(0.95f, 0.95f, 0.95f), 1f, 1f),
@@ -96,6 +100,8 @@ class Nx01Model(private val context: Context) {
             flowTimeLoc = GLES30.glGetUniformLocation(program, "uFlowTime")
             bassLoc = GLES30.glGetUniformLocation(program, "uBass")
             beatLoc = GLES30.glGetUniformLocation(program, "uBeat")
+            positionMinLoc = GLES30.glGetUniformLocation(program, "uPositionMin")
+            positionExtentLoc = GLES30.glGetUniformLocation(program, "uPositionExtent")
 
             GLES30.glUseProgram(program)
             GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uAlbedoMap"), 0)
@@ -136,30 +142,32 @@ class Nx01Model(private val context: Context) {
 
     private fun parseAndUploadMesh(bytes: ByteArray) {
         val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        require(data.remaining() >= 20) { "NX-01 mesh header is truncated" }
+        require(data.remaining() >= 44) { "NX-01 mesh header is truncated" }
         val magic = ByteArray(4)
         data.get(magic)
-        require(String(magic, Charsets.US_ASCII) == "NXM1") { "NX-01 mesh signature is invalid" }
+        require(String(magic, Charsets.US_ASCII) == "NXQ1") { "NX-01 quantized mesh signature is invalid" }
         val vertexCount = data.int
         val indexTotal = data.int
         val submeshTotal = data.int
-        val strideFloats = data.int
-        require(vertexCount in 1..65535 && indexTotal > 0 && submeshTotal in 1..128 && strideFloats == 8) {
+        val strideBytes = data.int
+        require(vertexCount in 1..65535 && indexTotal > 0 && submeshTotal in 1..128 && strideBytes == 16) {
             "NX-01 mesh dimensions are invalid"
         }
+        repeat(3) { positionMin[it] = data.float }
+        repeat(3) { positionExtent[it] = data.float }
 
-        val vertexBytes = vertexCount * strideFloats * 4
+        val vertexBytes = vertexCount * strideBytes
         val indexBytes = indexTotal * 2
-        val expected = 20L + vertexBytes + indexBytes + submeshTotal * 12L
+        val expected = 44L + vertexBytes + indexBytes + submeshTotal * 12L
         require(expected == bytes.size.toLong()) { "NX-01 mesh payload length does not match its header" }
 
-        val floatData = FloatArray(vertexCount * strideFloats)
-        data.position(20)
-        data.asFloatBuffer().get(floatData)
-        data.position(20 + vertexBytes)
+        val vertexData = ByteArray(vertexBytes)
+        data.position(44)
+        data.get(vertexData)
+        data.position(44 + vertexBytes)
         val indexData = ShortArray(indexTotal)
         data.asShortBuffer().get(indexData)
-        data.position(20 + vertexBytes + indexBytes)
+        data.position(44 + vertexBytes + indexBytes)
 
         val draws = ArrayList<Submesh>(submeshTotal)
         repeat(submeshTotal) {
@@ -172,8 +180,8 @@ class Nx01Model(private val context: Context) {
             draws.add(Submesh(material, first, count))
         }
 
-        val vb = ByteBuffer.allocateDirect(floatData.size * 4).order(ByteOrder.nativeOrder())
-            .asFloatBuffer().put(floatData).apply { position(0) }
+        val vb = ByteBuffer.allocateDirect(vertexData.size).order(ByteOrder.nativeOrder())
+            .put(vertexData).apply { position(0) }
         val ib = ByteBuffer.allocateDirect(indexData.size * 2).order(ByteOrder.nativeOrder())
             .asShortBuffer().put(indexData).apply { position(0) }
 
@@ -181,7 +189,7 @@ class Nx01Model(private val context: Context) {
         GLES30.glGenBuffers(1, vIds, 0)
         vertexBuffer = vIds[0]
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vertexBuffer)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, floatData.size * 4, vb, GLES30.GL_STATIC_DRAW)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, vertexData.size, vb, GLES30.GL_STATIC_DRAW)
 
         val iIds = IntArray(1)
         GLES30.glGenBuffers(1, iIds, 0)
@@ -229,6 +237,8 @@ class Nx01Model(private val context: Context) {
         GLES30.glUniform1f(flowTimeLoc, flowTime)
         GLES30.glUniform1f(bassLoc, bass)
         GLES30.glUniform1f(beatLoc, beat)
+        GLES30.glUniform3fv(positionMinLoc, 1, positionMin, 0)
+        GLES30.glUniform3fv(positionExtentLoc, 1, positionExtent, 0)
 
         for (unit in 0..3) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
@@ -237,13 +247,13 @@ class Nx01Model(private val context: Context) {
 
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vertexBuffer)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, indexBuffer)
-        val stride = 8 * 4
+        val stride = 16
         GLES30.glEnableVertexAttribArray(0)
-        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, stride, 0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_UNSIGNED_SHORT, true, stride, 0)
         GLES30.glEnableVertexAttribArray(1)
-        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, stride, 3 * 4)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_SHORT, true, stride, 6)
         GLES30.glEnableVertexAttribArray(2)
-        GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, stride, 6 * 4)
+        GLES30.glVertexAttribPointer(2, 2, GLES30.GL_UNSIGNED_SHORT, true, stride, 12)
 
         for (draw in submeshes) {
             val material = materials[draw.material]
@@ -272,13 +282,16 @@ class Nx01Model(private val context: Context) {
             layout(location=0) in vec3 aPos;
             layout(location=1) in vec3 aNormal;
             layout(location=2) in vec2 aUv;
+            uniform vec3 uPositionMin;
+            uniform vec3 uPositionExtent;
             uniform mat4 uViewProj;
             uniform mat4 uModel;
             out vec3 vWorldPos;
             out vec3 vWorldNormal;
             out vec2 vUv;
             void main() {
-                vec4 world = uModel * vec4(aPos, 1.0);
+                vec3 localPosition = uPositionMin + aPos * uPositionExtent;
+                vec4 world = uModel * vec4(localPosition, 1.0);
                 vWorldPos = world.xyz;
                 vWorldNormal = normalize(mat3(uModel) * aNormal);
                 vUv = aUv;
