@@ -14,7 +14,7 @@ import kotlin.random.Random
 class DiscoveryModel(private val context: Context) {
     private data class Part(
         val name: String, val first: Int, val count: Int, val color: FloatArray,
-        val emissive: FloatArray, val pivot: FloatArray, val ring: Boolean, val innerRing: Boolean, val textured: Boolean
+        val emissive: FloatArray, val metallic: Float, val roughness: Float, val pivot: FloatArray, val ring: Boolean, val innerRing: Boolean, val textured: Boolean
     )
     private var program = 0
     private var vbo = 0
@@ -32,6 +32,7 @@ class DiscoveryModel(private val context: Context) {
     private val modelScratch = FloatArray(16)
     private var viewLoc = -1; private var modelLoc = -1; private var camLoc = -1
     private var colorLoc = -1; private var emissiveLoc = -1; private var texturedLoc = -1
+    private var metallicLoc = -1; private var roughnessLoc = -1
     private var samplerLoc = -1; private var timeLoc = -1; private var sporeLoc = -1
 
     fun init() {
@@ -61,6 +62,8 @@ class DiscoveryModel(private val context: Context) {
                 parsed += Part(o.getString("name"), o.getInt("firstIndex"), o.getInt("indexCount"),
                     floats("color",4,floatArrayOf(.78f,.82f,.9f,1f)),
                     floats("emissive",3,floatArrayOf(0f,0f,0f)),
+                    o.optDouble("metallic",0.18).toFloat().coerceIn(0f,1f),
+                    o.optDouble("roughness",0.62).toFloat().coerceIn(0.04f,1f),
                     floats("pivot",3,floatArrayOf(0f,0f,0f)),
                     o.optBoolean("ring",false), o.optBoolean("innerRing",o.getString("name").contains("Ring_Inner",true)), o.optBoolean("textured",false))
             }
@@ -80,6 +83,8 @@ class DiscoveryModel(private val context: Context) {
             colorLoc=GLES30.glGetUniformLocation(program,"uColor")
             emissiveLoc=GLES30.glGetUniformLocation(program,"uEmissive")
             texturedLoc=GLES30.glGetUniformLocation(program,"uTextured")
+            metallicLoc=GLES30.glGetUniformLocation(program,"uMetallic")
+            roughnessLoc=GLES30.glGetUniformLocation(program,"uRoughness")
             samplerLoc=GLES30.glGetUniformLocation(program,"uAtlas")
             timeLoc=GLES30.glGetUniformLocation(program,"uTime")
             sporeLoc=GLES30.glGetUniformLocation(program,"uSpore")
@@ -154,6 +159,8 @@ class DiscoveryModel(private val context: Context) {
             GLES30.glUniformMatrix4fv(modelLoc,1,false,modelScratch,0)
             GLES30.glUniform4fv(colorLoc,1,part.color,0)
             GLES30.glUniform3fv(emissiveLoc,1,part.emissive,0)
+            GLES30.glUniform1f(metallicLoc,part.metallic)
+            GLES30.glUniform1f(roughnessLoc,part.roughness)
             GLES30.glUniform1i(texturedLoc,if(part.textured && texture!=0) 1 else 0)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES,part.count,GLES30.GL_UNSIGNED_INT,part.first*4)
         }
@@ -236,20 +243,38 @@ void main(){ vec4 w=uModel*vec4(aPos,1.0); vWorld=w.xyz; vNormal=normalize(mat3(
 precision highp float;
 in vec3 vNormal; in vec3 vWorld; in vec2 vUv; out vec4 fragColor;
 uniform vec3 uCam; uniform vec4 uColor; uniform vec3 uEmissive; uniform int uTextured; uniform sampler2D uAtlas; uniform float uTime; uniform float uSpore;
-float hash31(vec3 p){ p=fract(p*0.1031); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
-void main(){ vec3 albedo=uColor.rgb; if(uTextured==1) albedo*=texture(uAtlas,vUv).rgb;
-vec3 n=normalize(vNormal); vec3 l=normalize(vec3(-0.4,0.75,0.55)); vec3 v=normalize(uCam-vWorld);
-float diffuse=0.22+0.62*max(dot(n,l),0.0); float spec=pow(max(dot(reflect(-l,n),v),0.0),36.0)*0.12;
-float pulse=0.82+0.18*sin(uTime*2.0); vec3 glow=uEmissive*(0.20*pulse);
-vec3 c=albedo*diffuse+vec3(spec)+glow;
+uniform float uMetallic; uniform float uRoughness;
+void main(){
+vec3 texel=vec3(1.0);
+if(uTextured==1) texel=texture(uAtlas,vUv).rgb;
+vec3 albedo=uColor.rgb*texel;
+vec3 n=normalize(vNormal); vec3 v=normalize(uCam-vWorld);
+vec3 key=normalize(vec3(-0.48,0.82,0.55));
+vec3 fill=normalize(vec3(0.18,-0.92,0.34));
+vec3 rim=normalize(vec3(0.72,0.20,-0.42));
+float ndl=max(dot(n,key),0.0);
+float fillLight=max(dot(n,fill),0.0);
+float rimLight=max(dot(n,rim),0.0);
+float ambient=0.34;
+float diffuse=ambient+0.62*ndl+0.30*fillLight+0.12*rimLight;
+float rough=max(0.08,uRoughness);
+float shininess=mix(92.0,12.0,rough);
+float f0=mix(0.045,0.42,uMetallic);
+float specKey=pow(max(dot(reflect(-key,n),v),0.0),shininess)*(0.12+f0*0.55);
+float specFill=pow(max(dot(reflect(-fill,n),v),0.0),max(5.0,shininess*0.35))*0.055;
+float fresnel=pow(1.0-max(dot(n,v),0.0),3.0);
+vec3 coolRim=vec3(0.12,0.42,0.68)*fresnel*(0.18+0.42*rimLight);
+vec3 pulseGlow=uEmissive*(0.32+0.10*sin(uTime*1.7));
+vec3 c=albedo*diffuse+vec3(specKey+specFill)+coolRim+pulseGlow;
 // Smooth spore-drive energy wash. Geometry remains intact; the whole ship
 // fades coherently while a restrained blue-violet field builds around it.
 float wave=0.5+0.5*sin(vWorld.y*0.055+vWorld.x*0.021-uTime*2.0);
 float sporeGlow=uSpore*(0.18+0.22*wave);
 c=mix(c,vec3(0.025,0.13,0.42),uSpore*0.42);
 c+=vec3(0.04,0.25,0.82)*sporeGlow;
-// Soft highlight roll-off prevents bright hull materials from clipping to white.
-c=c/(vec3(1.0)+c*0.28);
+// Gentle filmic roll-off keeps highlights detailed rather than chalk-white.
+c=max(c,vec3(0.0));
+c=c/(vec3(0.82)+c*0.42);
 float hullAlpha=1.0-smoothstep(0.68,0.98,uSpore);
 fragColor=vec4(c, uColor.a*hullAlpha); }
 """
