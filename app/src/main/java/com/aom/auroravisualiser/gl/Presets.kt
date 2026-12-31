@@ -916,8 +916,8 @@ object Presets {
                 ? exp(-dDefLight * 3.1) * (0.35 + uBass * 0.25)
                 : 0.0;
 
-            float minAmbient = (decal.a > 0.25) ? 0.18 : 0.12;
-            vec3 litCol = baseHull * (minAmbient + keyDiff * 0.80 + fillDiff) * ao
+            float minAmbient = (decal.a > 0.25) ? 0.26 : 0.20;
+            vec3 litCol = baseHull * (minAmbient + keyDiff * 0.88 + fillDiff * 1.18) * ao
                         + enginePlasmaCol * baseHull * plasmaBounce * (ship > 0.5 && ship < 1.5 ? 0.42 : 0.86)
                         + defBounceTint * baseHull * defBounce * 0.52
                         + vec3(0.93, 0.97, 1.0) * spec * (0.62 + uHigh * 0.22) * ao
