@@ -1038,7 +1038,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 lastInputWasTouch = true
-                if (isStardustWarpActive() && e.x >= width * 0.78f) {
+                if (isStardustWarpActive() && e.x >= glView.width * 0.78f) {
                     changeFleetShip()
                 } else {
                     toggleControlPanel()
@@ -1070,7 +1070,7 @@ class MainActivity : AppCompatActivity() {
                 if (abs(dx) > abs(dy)) {
                     if (abs(dx) >= minSwipeDist && abs(velocityX) >= minSwipeVel) {
                         lastInputWasTouch = true
-                        if (isStardustWarpActive() && e1.x >= width * 0.78f) {
+                        if (isStardustWarpActive() && e1.x >= glView.width * 0.78f) {
                             changeFleetShip()
                         } else if (dx < 0f) nextPreset() else prevPreset()
                         return true
