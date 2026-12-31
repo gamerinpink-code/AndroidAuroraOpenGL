@@ -416,8 +416,10 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         shipFlowTime += flowStep
         if (pendingShipIndex != null || warpPhase != 0f) {
             val dtWarp = dt.coerceIn(0f, 0.05f)
+            val discoveryJump = sporeTransitionActive &&
+                (starshipIndex == StarshipMesh.SHIP_DISCOVERY || pendingShipIndex == StarshipMesh.SHIP_DISCOVERY)
             if (warpPhase > 0f) {
-                warpPhase += dtWarp * 1.15f
+                warpPhase += dtWarp * if (discoveryJump) 0.72f else 1.15f
                 warpStreakBoost = (warpStreakBoost + dtWarp * 4.5f).coerceAtMost(3.5f)
                 if (warpPhase >= 1f) {
                     starshipIndex = pendingShipIndex ?: ((starshipIndex + 1) % StarshipMesh.SHIP_COUNT)
@@ -425,7 +427,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
                     warpPhase = -1f
                 }
             } else if (warpPhase < 0f) {
-                warpPhase += dtWarp * 1.35f
+                warpPhase += dtWarp * if (discoveryJump) 0.84f else 1.35f
                 warpStreakBoost = (warpStreakBoost - dtWarp * 2.8f).coerceAtLeast(0f)
                 if (warpPhase >= 0f) {
                     warpPhase = 0f
@@ -535,10 +537,10 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             val eps = 0.05f
 
             // Non-linear sweeping flight path (multi-harmonic yaw & pitch carving gentle curves)
+            // Discovery shares the same natural flight attitude as the rest of the fleet.
             val discoverySporeLock = sporeTransitionActive && (starshipIndex == StarshipMesh.SHIP_DISCOVERY || pendingShipIndex == StarshipMesh.SHIP_DISCOVERY)
-            // Hold Discovery steady through its spore jump; normal fleet flight choreography resumes afterwards.
-            val shipYaw = if (discoverySporeLock) 0.06f else 0.34f * sin(t * 0.24f) + 0.14f * sin(t * 0.43f + 1.1f)
-            val shipPitch = if (discoverySporeLock) 0.025f else 0.14f * sin(t * 0.18f + 0.5f) + 0.06f * cos(t * 0.33f)
+            val shipYaw = 0.34f * sin(t * 0.24f) + 0.14f * sin(t * 0.43f + 1.1f)
+            val shipPitch = 0.14f * sin(t * 0.18f + 0.5f) + 0.06f * cos(t * 0.33f)
             val nextYaw = 0.34f * sin((t + eps) * 0.24f) + 0.14f * sin((t + eps) * 0.43f + 1.1f)
             val nextPitch = 0.14f * sin((t + eps) * 0.18f + 0.5f) + 0.06f * cos((t + eps) * 0.33f)
             val yawRate = (nextYaw - shipYaw) / eps
@@ -607,9 +609,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             // Discovery's wide, flat saucer needs a higher aft-quarter camera to read
             // clearly; keep its orbit gentle so the saucer face and both rings stay visible.
             val camAz = 0.52f * sin(t * 0.16f + 0.4f) + 0.18f * cos(t * 0.29f)
-            val camEl = if (isDiscoveryView) {
-                0.20f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
-            } else 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
+            val camEl = 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
             val camDist = (baseCamDist * if (isDiscoveryView) 0.91f else 1f) - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
 
@@ -798,8 +798,8 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         if (warpPhase <= 0.92f) {
             if (isDiscovery) {
                 val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f) (-warpPhase).coerceIn(0f, 1f) else 0f
-                val spinTurns = if (warpPhase != 0f) sporeAmount else 0f
-                val spinDegrees = spinTurns * 1080f
+                val easedSpin = sporeAmount * sporeAmount * (3f - 2f * sporeAmount)
+                val spinDegrees = easedSpin * 720f
                 if (sporeAmount > 0.001f) {
                     GLES30.glEnable(GLES30.GL_BLEND)
                     GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
