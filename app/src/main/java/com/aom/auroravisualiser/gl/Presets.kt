@@ -639,12 +639,14 @@ object Presets {
 
             // Distant worlds and a quiet Federation deep-space outpost sit beyond the warp stream.
             // They are projected in camera space, so they remain massive and stable during warp.
-            vec3 planetA = normalize(uCamFwd + uCamRight * 0.78 + uCamUp * 0.34);
-            vec3 planetB = normalize(uCamFwd - uCamRight * 0.82 - uCamUp * 0.30);
-            vec3 stationDir = normalize(uCamFwd + uCamRight * 1.48 + uCamUp * 0.82);
-            col += planetSurface(rd, planetA, 0.115, vec3(0.035,0.16,0.27), vec3(0.12,0.48,0.62), uPhase) * 0.82;
-            col += planetSurface(rd, planetB, 0.066, vec3(0.20,0.095,0.045), vec3(0.62,0.31,0.12), uPhase * 0.72) * 0.72;
-            col += distantStation(rd, stationDir, 0.028, uPhase) * 0.88;
+            // Keep all landmarks comfortably inside the visible camera frustum on portrait
+            // and landscape displays. The previous offsets pushed the station off-screen.
+            vec3 planetA = normalize(uCamFwd + uCamRight * 0.28 + uCamUp * 0.13);
+            vec3 planetB = normalize(uCamFwd - uCamRight * 0.43 - uCamUp * 0.18);
+            vec3 stationDir = normalize(uCamFwd + uCamRight * 0.48 + uCamUp * 0.25);
+            col += planetSurface(rd, planetA, 0.105, vec3(0.035,0.16,0.27), vec3(0.12,0.48,0.62), uPhase) * 0.82;
+            col += planetSurface(rd, planetB, 0.070, vec3(0.20,0.095,0.045), vec3(0.62,0.31,0.12), uPhase * 0.72) * 0.72;
+            col += distantStation(rd, stationDir, 0.060, uPhase) * 0.88;
 
             // Layered blue-violet nebula wisps, deliberately kept behind the flight corridor.
             vec3 nebulaCoord = rd * 5.8 + vec3(0.0, uPhase * 0.008, 0.0);
