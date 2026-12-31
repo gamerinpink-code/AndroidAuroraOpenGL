@@ -150,11 +150,13 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
     private var pendingShipIndex: Int? = null
     private var warpPhase = 0f // 0 = idle, >0 = warping out (0..1), <0 = warping in (-1..0)
     private var warpStreakBoost = 0f
+    private var sporeTransitionActive = false
 
     fun requestShipChange(index: Int) {
         val target = index.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)
         if (target == starshipIndex && warpPhase == 0f) return
         pendingShipIndex = target
+        sporeTransitionActive = (starshipIndex == StarshipMesh.SHIP_DISCOVERY || target == StarshipMesh.SHIP_DISCOVERY)
         if (warpPhase >= 0f) {
             warpPhase = 0.001f
         }
@@ -428,6 +430,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
                 if (warpPhase >= 0f) {
                     warpPhase = 0f
                     warpStreakBoost = 0f
+                    sporeTransitionActive = false
                 }
             }
         } else {
@@ -608,7 +611,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
                 0.52f + 0.07f * sin(t * 0.15f + 0.8f)
             } else 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
-            val camDist = (baseCamDist * if (isDiscoveryView) 0.78f else 1f) - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
+            val camDist = (baseCamDist * if (isDiscoveryView) 0.84f else 1f) - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
 
             val ox = sin(camAz) * cos(camEl) * camDist
             val oy = sin(camEl) * camDist
@@ -781,7 +784,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         // NX-01 asset is normalized to one unit bow-to-stern, so scale only its render matrix.
         System.arraycopy(shipModelMatrix, 0, shipRenderMatrix, 0, 16)
         if (isNX01) Matrix.scaleM(shipRenderMatrix, 0, 2.95f, 2.95f, 2.95f)
-        if (isDiscovery) Matrix.scaleM(shipRenderMatrix, 0, 0.0048f, 0.0048f, 0.0048f)
+        if (isDiscovery) Matrix.scaleM(shipRenderMatrix, 0, 0.0045f, 0.0045f, 0.0045f)
 
         // Pass A: Opaque 3D Starship hull (depth write + backface culling!)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -792,9 +795,10 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         GLES30.glFrontFace(GLES30.GL_CCW)
         GLES30.glDisable(GLES30.GL_BLEND)
 
-        if (warpPhase <= 0.92f) {
-            if (isDiscovery) {
-                discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime)
+        if (warpPhase <= 0.92f || (sporeTransitionActive && (isDiscovery || warpPhase > 0f))) {
+            if (isDiscovery || (sporeTransitionActive && warpPhase > 0f)) {
+                val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f && isDiscovery) (-warpPhase).coerceIn(0f, 1f) else 0f
+                discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime, sporeAmount)
             } else if (isNX01) {
                 // Gemini's multi-part NX-01 mesh and PBR maps are rendered by their own
                 // material-aware pipeline; no Discovery geometry or legacy decals involved.

@@ -24,7 +24,7 @@ class DiscoveryModel(private val context: Context) {
     private val modelScratch = FloatArray(16)
     private var viewLoc = -1; private var modelLoc = -1; private var camLoc = -1
     private var colorLoc = -1; private var emissiveLoc = -1; private var texturedLoc = -1
-    private var samplerLoc = -1; private var timeLoc = -1
+    private var samplerLoc = -1; private var timeLoc = -1; private var sporeLoc = -1
 
     fun init() {
         runCatching {
@@ -74,6 +74,7 @@ class DiscoveryModel(private val context: Context) {
             texturedLoc=GLES30.glGetUniformLocation(program,"uTextured")
             samplerLoc=GLES30.glGetUniformLocation(program,"uAtlas")
             timeLoc=GLES30.glGetUniformLocation(program,"uTime")
+            sporeLoc=GLES30.glGetUniformLocation(program,"uSpore")
             val bitmap = runCatching { context.assets.open("discovery/discovery_atlas.webp").use { BitmapFactory.decodeStream(it) } }.getOrNull()
             if (bitmap != null) {
                 val tex=IntArray(1); GLES30.glGenTextures(1,tex,0); texture=tex[0]
@@ -89,12 +90,13 @@ class DiscoveryModel(private val context: Context) {
         }.onFailure { android.util.Log.e("DiscoveryModel","Could not initialise imported Discovery",it) }
     }
 
-    fun draw(viewProj: FloatArray, baseModel: FloatArray, cameraX: Float, cameraY: Float, cameraZ: Float, flowTime: Float) {
+    fun draw(viewProj: FloatArray, baseModel: FloatArray, cameraX: Float, cameraY: Float, cameraZ: Float, flowTime: Float, sporeAmount: Float = 0f) {
         if (!ready) return
         GLES30.glUseProgram(program)
         GLES30.glUniformMatrix4fv(viewLoc,1,false,viewProj,0)
         GLES30.glUniform3f(camLoc,cameraX,cameraY,cameraZ)
         GLES30.glUniform1f(timeLoc,flowTime)
+        GLES30.glUniform1f(sporeLoc,sporeAmount.coerceIn(0f,1f))
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,texture)
         GLES30.glUniform1i(samplerLoc,0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vbo)
@@ -133,15 +135,22 @@ void main(){ vec4 w=uModel*vec4(aPos,1.0); vWorld=w.xyz; vNormal=normalize(mat3(
         private const val FRAGMENT = """#version 300 es
 precision highp float;
 in vec3 vNormal; in vec3 vWorld; in vec2 vUv; out vec4 fragColor;
-uniform vec3 uCam; uniform vec4 uColor; uniform vec3 uEmissive; uniform int uTextured; uniform sampler2D uAtlas; uniform float uTime;
+uniform vec3 uCam; uniform vec4 uColor; uniform vec3 uEmissive; uniform int uTextured; uniform sampler2D uAtlas; uniform float uTime; uniform float uSpore;
+float hash31(vec3 p){ p=fract(p*0.1031); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
 void main(){ vec3 albedo=uColor.rgb; if(uTextured==1) albedo*=texture(uAtlas,vUv).rgb;
 vec3 n=normalize(vNormal); vec3 l=normalize(vec3(-0.4,0.75,0.55)); vec3 v=normalize(uCam-vWorld);
 float diffuse=0.22+0.62*max(dot(n,l),0.0); float spec=pow(max(dot(reflect(-l,n),v),0.0),36.0)*0.12;
 float pulse=0.82+0.18*sin(uTime*2.0); vec3 glow=uEmissive*(0.20*pulse);
 vec3 c=albedo*diffuse+vec3(spec)+glow;
+// Spore-drive transition: hull fragments dissolve into fine blue-violet motes.
+float sporeNoise=hash31(floor(vWorld*34.0)+floor(uTime*5.0));
+float dissolve=smoothstep(uSpore*0.82-0.08,uSpore*0.82+0.10,sporeNoise);
+if(uSpore>0.001 && dissolve<0.10) discard;
+float sporeGlow=uSpore*(0.35+0.65*sporeNoise);
+c+=vec3(0.05,0.32,0.72)*sporeGlow;
 // Soft highlight roll-off prevents bright hull materials from clipping to white.
 c=c/(vec3(1.0)+c*0.28);
-fragColor=vec4(c, uColor.a); }
+fragColor=vec4(c, uColor.a*(1.0-uSpore*0.72)); }
 """
     }
 }
