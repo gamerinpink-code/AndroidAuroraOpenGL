@@ -804,7 +804,16 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         if (warpPhase <= 0.92f || (sporeTransitionActive && (isDiscovery || warpPhase > 0f))) {
             if (isDiscovery || (sporeTransitionActive && warpPhase > 0f)) {
                 val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f && isDiscovery) (-warpPhase).coerceIn(0f, 1f) else 0f
+                if (sporeAmount > 0.001f) {
+                    GLES30.glEnable(GLES30.GL_BLEND)
+                    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                    GLES30.glDepthMask(false)
+                }
                 discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime, sporeAmount)
+                if (sporeAmount > 0.001f) {
+                    GLES30.glDisable(GLES30.GL_BLEND)
+                    GLES30.glDepthMask(true)
+                }
             } else if (isNX01) {
                 // Gemini's multi-part NX-01 mesh and PBR maps are rendered by their own
                 // material-aware pipeline; no Discovery geometry or legacy decals involved.
