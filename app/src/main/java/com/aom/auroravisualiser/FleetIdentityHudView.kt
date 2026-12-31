@@ -57,39 +57,175 @@ class FleetIdentityHudView(
     }
 
     private fun drawShipSideProfile(canvas: Canvas) {
-        // Side elevation: saucer at left, dorsal neck, engineering hull and twin nacelles.
+        // Forward is left, aft is right. Each profile is drawn separately from
+        // class-specific orthographic references rather than reusing one generic hull.
+        when {
+            shipClass.contains("INTREPID") -> drawIntrepidProfile(canvas)
+            shipClass.contains("CONSTITUTION") -> drawConstitutionProfile(canvas)
+            shipClass.contains("GALAXY") -> drawGalaxyProfile(canvas)
+            shipClass.contains("CROSSFIELD") -> drawCrossfieldProfile(canvas)
+            shipClass.contains("NX") -> drawNxProfile(canvas)
+            else -> drawIntrepidProfile(canvas)
+        }
+        canvas.drawLine(32f, 107f, 306f, 107f, dimCyan)
+        canvas.drawLine(32f, 104f, 32f, 110f, orange)
+        canvas.drawLine(306f, 104f, 306f, 110f, orange)
+    }
+
+    private fun drawIntrepidProfile(canvas: Canvas) {
+        // Intrepid: flattened arrowhead primary hull, compact ventral engineering
+        // section and swept, closely integrated nacelles.
+        val primary = Path().apply {
+            moveTo(37f, 80f); cubicTo(47f, 69f, 88f, 66f, 129f, 75f)
+            lineTo(148f, 80f); cubicTo(125f, 87f, 76f, 89f, 37f, 82f); close()
+        }
+        canvas.drawPath(primary, cyan)
+        canvas.drawLine(47f, 79f, 133f, 79f, dimCyan)
+        canvas.drawPath(Path().apply {
+            moveTo(112f, 82f); lineTo(153f, 82f); lineTo(179f, 87f)
+            lineTo(212f, 87f); lineTo(229f, 91f); lineTo(198f, 96f)
+            lineTo(151f, 91f); lineTo(125f, 87f); close()
+        }, cyan)
+        canvas.drawLine(151f, 88f, 218f, 90f, dimCyan)
+        // Voyager's nacelles sit high and sweep aft from the compact hull.
+        canvas.drawPath(Path().apply {
+            moveTo(130f, 76f); lineTo(158f, 66f); lineTo(183f, 66f)
+            lineTo(171f, 80f); lineTo(155f, 84f); close()
+        }, cyan)
+        canvas.drawPath(Path().apply {
+            moveTo(132f, 88f); lineTo(158f, 98f); lineTo(183f, 98f)
+            lineTo(171f, 85f); lineTo(155f, 83f); close()
+        }, cyan)
+        drawNacelle(canvas, RectF(169f, 64f, 286f, 71f), true)
+        drawNacelle(canvas, RectF(169f, 94f, 286f, 101f), false)
+        canvas.drawLine(42f, 75f, 42f, 84f, orange)
+        canvas.drawLine(195f, 84f, 224f, 84f, dimCyan)
+        canvas.drawCircle(224f, 84f, 1.8f, orange)
+    }
+
+    private fun drawConstitutionProfile(canvas: Canvas) {
+        // Constitution: unmistakable saucer, narrow connecting neck, cigar-shaped
+        // secondary hull and nacelles carried on long swept pylons.
         val saucer = Path().apply {
-            moveTo(38f, 77f); cubicTo(47f, 68f, 78f, 67f, 100f, 73f)
-            cubicTo(108f, 75f, 111f, 79f, 104f, 82f)
-            cubicTo(82f, 87f, 51f, 86f, 38f, 80f); close()
+            moveTo(37f, 79f); cubicTo(44f, 68f, 80f, 66f, 111f, 73f)
+            cubicTo(124f, 76f, 130f, 80f, 119f, 84f)
+            cubicTo(91f, 90f, 52f, 87f, 37f, 82f); close()
         }
         canvas.drawPath(saucer, cyan)
-        canvas.drawLine(42f, 77f, 101f, 77f, dimCyan)
-        canvas.drawLine(55f, 73f, 68f, 70f, dimCyan)
-        canvas.drawLine(69f, 70f, 80f, 73f, dimCyan)
-        val neck = Path().apply { moveTo(91f, 78f); lineTo(124f, 78f); lineTo(139f, 83f); lineTo(124f, 87f); lineTo(99f, 83f) }
-        canvas.drawPath(neck, cyan)
-        val hull = Path().apply {
-            moveTo(119f, 79f); lineTo(151f, 77f); lineTo(178f, 80f)
-            lineTo(194f, 84f); lineTo(179f, 89f); lineTo(145f, 90f)
-            lineTo(124f, 86f); close()
+        canvas.drawLine(43f, 78f, 118f, 78f, dimCyan)
+        canvas.drawCircle(79f, 70.5f, 2.1f, orange)
+        canvas.drawPath(Path().apply {
+            moveTo(111f, 79f); lineTo(151f, 79f); lineTo(166f, 84f)
+            lineTo(151f, 88f); lineTo(115f, 84f); close()
+        }, cyan)
+        canvas.drawPath(Path().apply {
+            moveTo(143f, 82f); lineTo(176f, 78f); lineTo(224f, 81f)
+            lineTo(247f, 85f); lineTo(229f, 90f); lineTo(179f, 91f)
+            lineTo(150f, 87f); close()
+        }, cyan)
+        canvas.drawLine(165f, 85f, 238f, 85f, dimCyan)
+        canvas.drawPath(Path().apply {
+            moveTo(154f, 80f); lineTo(177f, 68f); lineTo(192f, 68f); lineTo(181f, 84f)
+        }, cyan)
+        canvas.drawPath(Path().apply {
+            moveTo(154f, 88f); lineTo(177f, 98f); lineTo(192f, 98f); lineTo(181f, 87f)
+        }, cyan)
+        drawNacelle(canvas, RectF(178f, 64f, 296f, 71f), true)
+        drawNacelle(canvas, RectF(178f, 95f, 296f, 102f), false)
+        canvas.drawCircle(246f, 85f, 2f, orange)
+    }
+
+    private fun drawGalaxyProfile(canvas: Canvas) {
+        // Galaxy: very broad, deep saucer and large secondary hull with the
+        // characteristic long nacelle pylons and widely separated engines.
+        val saucer = Path().apply {
+            moveTo(35f, 80f); cubicTo(41f, 65f, 91f, 62f, 137f, 71f)
+            cubicTo(153f, 74f, 160f, 80f, 148f, 85f)
+            cubicTo(110f, 94f, 54f, 89f, 35f, 83f); close()
         }
-        canvas.drawPath(hull, cyan)
-        canvas.drawLine(132f, 83f, 182f, 84f, dimCyan)
-        canvas.drawRoundRect(RectF(112f, 65f, 245f, 72f), 3f, 3f, cyan)
-        canvas.drawRoundRect(RectF(112f, 96f, 245f, 103f), 3f, 3f, cyan)
-        canvas.drawLine(119f, 68.5f, 239f, 68.5f, dimCyan)
-        canvas.drawLine(119f, 99.5f, 239f, 99.5f, dimCyan)
-        canvas.drawRoundRect(RectF(226f, 65f, 245f, 72f), 3f, 3f, orange)
-        canvas.drawRoundRect(RectF(226f, 96f, 245f, 103f), 3f, 3f, orange)
-        val upperPylon = Path().apply { moveTo(145f, 79f); lineTo(161f, 72f); lineTo(173f, 72f); lineTo(166f, 82f) }
-        val lowerPylon = Path().apply { moveTo(145f, 88f); lineTo(161f, 96f); lineTo(173f, 96f); lineTo(166f, 87f) }
-        canvas.drawPath(upperPylon, cyan); canvas.drawPath(lowerPylon, cyan)
-        canvas.drawLine(178f, 82f, 190f, 84f, orange)
-        canvas.drawLine(42f, 75f, 42f, 82f, orange)
-        canvas.drawCircle(190f, 84f, 2f, orange)
-        canvas.drawLine(32f, 107f, 253f, 107f, dimCyan)
-        canvas.drawLine(253f, 107f, 253f, 64f, dimCyan)
-        canvas.drawLine(253f, 64f, 306f, 64f, dimCyan)
+        canvas.drawPath(saucer, cyan)
+        canvas.drawLine(43f, 78f, 147f, 78f, dimCyan)
+        canvas.drawCircle(93f, 67f, 2.4f, orange)
+        canvas.drawPath(Path().apply {
+            moveTo(132f, 81f); lineTo(171f, 81f); lineTo(185f, 87f)
+            lineTo(169f, 92f); lineTo(139f, 88f); close()
+        }, cyan)
+        canvas.drawPath(Path().apply {
+            moveTo(160f, 82f); lineTo(194f, 78f); lineTo(247f, 80f)
+            lineTo(270f, 85f); lineTo(247f, 91f); lineTo(195f, 93f)
+            lineTo(166f, 88f); close()
+        }, cyan)
+        canvas.drawLine(179f, 86f, 259f, 86f, dimCyan)
+        canvas.drawPath(Path().apply {
+            moveTo(165f, 82f); lineTo(191f, 67f); lineTo(207f, 67f); lineTo(190f, 84f)
+        }, cyan)
+        canvas.drawPath(Path().apply {
+            moveTo(165f, 89f); lineTo(191f, 100f); lineTo(207f, 100f); lineTo(190f, 90f)
+        }, cyan)
+        drawNacelle(canvas, RectF(188f, 63f, 300f, 70f), true)
+        drawNacelle(canvas, RectF(188f, 97f, 300f, 104f), false)
+        canvas.drawCircle(267f, 86f, 2.1f, orange)
+    }
+
+    private fun drawCrossfieldProfile(canvas: Canvas) {
+        // Crossfield: flattened, broad forward saucer and a narrow central hull;
+        // the paired nacelles are long, separated and supported by angular pylons.
+        val saucer = Path().apply {
+            moveTo(36f, 80f); cubicTo(44f, 69f, 79f, 67f, 112f, 73f)
+            lineTo(133f, 79f); cubicTo(114f, 87f, 68f, 88f, 36f, 82f); close()
+        }
+        canvas.drawPath(saucer, cyan)
+        canvas.drawLine(43f, 79f, 126f, 79f, dimCyan)
+        canvas.drawPath(Path().apply {
+            moveTo(113f, 80f); lineTo(147f, 78f); lineTo(177f, 83f)
+            lineTo(206f, 85f); lineTo(191f, 90f); lineTo(154f, 89f)
+            lineTo(126f, 86f); close()
+        }, cyan)
+        canvas.drawLine(141f, 84f, 199f, 86f, dimCyan)
+        // Broad, angled support struts are a key Crossfield silhouette cue.
+        canvas.drawPath(Path().apply {
+            moveTo(126f, 78f); lineTo(158f, 65f); lineTo(180f, 65f)
+            lineTo(169f, 72f); lineTo(151f, 83f); close()
+        }, cyan)
+        canvas.drawPath(Path().apply {
+            moveTo(126f, 87f); lineTo(158f, 101f); lineTo(180f, 101f)
+            lineTo(169f, 94f); lineTo(151f, 84f); close()
+        }, cyan)
+        drawNacelle(canvas, RectF(164f, 62f, 301f, 69f), true)
+        drawNacelle(canvas, RectF(164f, 97f, 301f, 104f), false)
+        canvas.drawCircle(118f, 77f, 2f, orange)
+    }
+
+    private fun drawNxProfile(canvas: Canvas) {
+        // NX-class: no large detached saucer. The forward hull is a long,
+        // flattened wedge, with compact paired nacelles close to the hull.
+        val primary = Path().apply {
+            moveTo(35f, 82f); lineTo(56f, 75f); cubicTo(91f, 70f, 129f, 73f, 163f, 79f)
+            lineTo(193f, 82f); lineTo(228f, 85f); lineTo(210f, 90f)
+            lineTo(157f, 92f); lineTo(94f, 88f); close()
+        }
+        canvas.drawPath(primary, cyan)
+        canvas.drawLine(51f, 81f, 211f, 85f, dimCyan)
+        canvas.drawPath(Path().apply {
+            moveTo(91f, 78f); lineTo(115f, 69f); lineTo(141f, 69f)
+            lineTo(157f, 80f); lineTo(138f, 84f); close()
+        }, cyan)
+        canvas.drawPath(Path().apply {
+            moveTo(100f, 87f); lineTo(122f, 96f); lineTo(145f, 96f)
+            lineTo(158f, 88f); lineTo(138f, 85f); close()
+        }, cyan)
+        drawNacelle(canvas, RectF(122f, 65f, 267f, 71f), true)
+        drawNacelle(canvas, RectF(122f, 94f, 267f, 100f), false)
+        canvas.drawLine(39f, 80f, 39f, 85f, orange)
+        canvas.drawCircle(214f, 85f, 1.8f, orange)
+    }
+
+    private fun drawNacelle(canvas: Canvas, rect: RectF, upper: Boolean) {
+        canvas.drawRoundRect(rect, 3.2f, 3.2f, cyan)
+        val cy = rect.centerY()
+        canvas.drawLine(rect.left + 8f, cy, rect.right - 8f, cy, dimCyan)
+        val capX = if (upper) rect.left + 4f else rect.left + 4f
+        canvas.drawLine(capX, rect.top + 1.4f, capX, rect.bottom - 1.4f, orange)
+        canvas.drawLine(rect.right - 5f, rect.top + 1.4f, rect.right - 5f, rect.bottom - 1.4f, orange)
     }
 }
