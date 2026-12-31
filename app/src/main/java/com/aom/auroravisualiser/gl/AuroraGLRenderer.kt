@@ -123,6 +123,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
     // Native 3D Starship GLES 3.0 programs & mesh (Stardust Warp preset)
     private val starshipMesh = StarshipMesh()
     private val nx01Model = Nx01Model(context)
+    private val discoveryModel = DiscoveryModel(context)
     private val shipRenderMatrix = FloatArray(16)
     // Native 3D baked Neon City renderer (Neon City preset v29)
     private val neonCityRenderer = NeonCityRenderer()
@@ -333,6 +334,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         }
         starshipMesh.init()
         nx01Model.init()
+        discoveryModel.init()
         starshipDecalTex = runCatching { StarshipDecalAtlas.createAtlasTexture() }.getOrElse { buildDecalAtlasTexture() }
         neonCityRenderer.init()
 
@@ -766,11 +768,13 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         val effectiveBass = (bass + warpStreakBoost * 0.25f).coerceAtMost(2.5f)
         val effectiveBeat = (beat + warpStreakBoost * 0.35f).coerceAtMost(2.5f)
         val isNX01 = starshipIndex == StarshipMesh.SHIP_ENTERPRISE_NX01
+        val isDiscovery = starshipIndex == StarshipMesh.SHIP_DISCOVERY
 
         // Keep the flight matrix untouched for the warp background. The imported
         // NX-01 asset is normalized to one unit bow-to-stern, so scale only its render matrix.
         System.arraycopy(shipModelMatrix, 0, shipRenderMatrix, 0, 16)
         if (isNX01) Matrix.scaleM(shipRenderMatrix, 0, 2.95f, 2.95f, 2.95f)
+        if (isDiscovery) Matrix.scaleM(shipRenderMatrix, 0, 0.0040f, 0.0040f, 0.0040f)
 
         // Pass A: Opaque 3D Starship hull (depth write + backface culling!)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -782,7 +786,9 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         GLES30.glDisable(GLES30.GL_BLEND)
 
         if (warpPhase <= 0.92f) {
-            if (isNX01) {
+            if (isDiscovery) {
+                discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime)
+            } else if (isNX01) {
                 // Gemini's multi-part NX-01 mesh and PBR maps are rendered by their own
                 // material-aware pipeline; no Discovery geometry or legacy decals involved.
                 nx01Model.draw(
