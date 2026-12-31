@@ -535,8 +535,10 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             val eps = 0.05f
 
             // Non-linear sweeping flight path (multi-harmonic yaw & pitch carving gentle curves)
-            val shipYaw = 0.34f * sin(t * 0.24f) + 0.14f * sin(t * 0.43f + 1.1f)
-            val shipPitch = 0.14f * sin(t * 0.18f + 0.5f) + 0.06f * cos(t * 0.33f)
+            val discoverySporeLock = sporeTransitionActive && (starshipIndex == StarshipMesh.SHIP_DISCOVERY || pendingShipIndex == StarshipMesh.SHIP_DISCOVERY)
+            // Hold Discovery steady through its spore jump; normal fleet flight choreography resumes afterwards.
+            val shipYaw = if (discoverySporeLock) 0.06f else 0.34f * sin(t * 0.24f) + 0.14f * sin(t * 0.43f + 1.1f)
+            val shipPitch = if (discoverySporeLock) 0.025f else 0.14f * sin(t * 0.18f + 0.5f) + 0.06f * cos(t * 0.33f)
             val nextYaw = 0.34f * sin((t + eps) * 0.24f) + 0.14f * sin((t + eps) * 0.43f + 1.1f)
             val nextPitch = 0.14f * sin((t + eps) * 0.18f + 0.5f) + 0.06f * cos((t + eps) * 0.33f)
             val yawRate = (nextYaw - shipYaw) / eps
@@ -604,14 +606,18 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
             // Discovery's wide, flat saucer needs a higher aft-quarter camera to read
             // clearly; keep its orbit gentle so the saucer face and both rings stay visible.
-            val camAz = if (isDiscoveryView) {
+            val camAz = if (isDiscoveryView && discoverySporeLock) {
+                0.16f
+            } else if (isDiscoveryView) {
                 0.28f * sin(t * 0.13f + 0.4f) + 0.08f * cos(t * 0.21f)
             } else 0.52f * sin(t * 0.16f + 0.4f) + 0.18f * cos(t * 0.29f)
-            val camEl = if (isDiscoveryView) {
+            val camEl = if (isDiscoveryView && discoverySporeLock) {
+                0.52f
+            } else if (isDiscoveryView) {
                 0.52f + 0.07f * sin(t * 0.15f + 0.8f)
             } else 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
-            val camDist = (baseCamDist * if (isDiscoveryView) 0.84f else 1f) - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
+            val camDist = (baseCamDist * if (isDiscoveryView) 0.84f else 1f) - (if (discoverySporeLock) 0f else 0.42f * sin(t * 0.26f)) - shipBeat * 0.12f
 
             val ox = sin(camAz) * cos(camEl) * camDist
             val oy = sin(camEl) * camDist

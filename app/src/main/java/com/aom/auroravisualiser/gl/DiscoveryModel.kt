@@ -143,14 +143,15 @@ float diffuse=0.22+0.62*max(dot(n,l),0.0); float spec=pow(max(dot(reflect(-l,n),
 float pulse=0.82+0.18*sin(uTime*2.0); vec3 glow=uEmissive*(0.20*pulse);
 vec3 c=albedo*diffuse+vec3(spec)+glow;
 // Spore-drive transition: hull fragments dissolve into fine blue-violet motes.
-float sporeNoise=hash31(floor(vWorld*34.0)+floor(uTime*5.0));
-float dissolve=smoothstep(uSpore*0.82-0.08,uSpore*0.82+0.10,sporeNoise);
-if(uSpore>0.001 && dissolve<0.10) discard;
-float sporeGlow=uSpore*(0.35+0.65*sporeNoise);
-c+=vec3(0.05,0.32,0.72)*sporeGlow;
+float sporeNoise=hash31(floor(vWorld*22.0)+floor(uTime*2.0));
+float wave=0.5+0.5*sin(vWorld.y*0.055+vWorld.x*0.021-uTime*3.2);
+float dissolve=smoothstep(uSpore*0.92-0.10,uSpore*0.92+0.10,wave*0.72+sporeNoise*0.28);
+float sporeGlow=uSpore*(0.18+0.42*sporeNoise+0.40*wave);
+c=mix(c,vec3(0.035,0.20,0.62)+vec3(0.12,0.48,0.95)*sporeNoise, uSpore*0.58);
+c+=vec3(0.04,0.30,0.85)*sporeGlow;
 // Soft highlight roll-off prevents bright hull materials from clipping to white.
 c=c/(vec3(1.0)+c*0.28);
-fragColor=vec4(c, uColor.a*(1.0-uSpore*0.72)); }
+fragColor=vec4(c, uColor.a*(1.0-uSpore*0.94)); }
 """
     }
 }
