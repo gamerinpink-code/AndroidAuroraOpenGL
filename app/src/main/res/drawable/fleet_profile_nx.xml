@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="342dp"
+    android:height="39dp"
+    android:viewportWidth="1000"
+    android:viewportHeight="112">
+    <!-- NX-class: long, integrated saucer/engineering profile with prominent upper aft engine pod. -->
+    <path
+        android:fillColor="#10283B"
+        android:strokeColor="#8DE8FF"
+        android:strokeWidth="2.7"
+        android:strokeLineJoin="round"
+        android:pathData="M 221,65 L 278,57 C 341,52 421,50 492,49 L 621,43 C 677,35 726,27 777,25 C 839,23 910,30 979,43 L 988,52 L 968,63 C 933,72 890,77 846,77 L 764,76 C 722,77 690,85 650,92 L 567,95 L 485,87 L 402,80 L 315,77 L 235,74 Z" />
+    <path
+        android:fillColor="#10283B"
+        android:strokeColor="#79DFFF"
+        android:strokeWidth="2.3"
+        android:strokeLineJoin="round"
+        android:pathData="M 54,16 C 68,9 89,9 112,12 L 502,17 C 526,18 548,24 563,31 L 542,37 L 103,34 C 76,32 60,25 54,16 Z" />
+    <path
+        android:fillColor="#10283B"
+        android:strokeColor="#79DFFF"
+        android:strokeWidth="2.3"
+        android:strokeLineJoin="round"
+        android:pathData="M 264,67 L 337,37 C 365,28 401,29 429,39 L 470,61 L 430,71 L 354,75 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#79DFFF"
+        android:strokeWidth="2.1"
+        android:strokeLineJoin="round"
+        android:pathData="M 79,22 L 526,26 M 295,65 L 411,65 M 470,59 C 544,58 601,56 663,51 M 647,84 C 724,69 813,67 920,66 M 730,34 L 752,22 L 783,22 L 808,31" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFA45D"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M 72,20 L 92,20 M 72,27 L 92,27 M 968,51 L 983,51" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5B9DB8"
+        android:strokeWidth="1.7"
+        android:pathData="M 500,76 L 638,79 M 790,40 C 841,39 902,43 944,50" />
+</vector>

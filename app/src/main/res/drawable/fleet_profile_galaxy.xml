@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="342dp"
+    android:height="39dp"
+    android:viewportWidth="1000"
+    android:viewportHeight="112">
+    <!-- Galaxy: very broad saucer, substantial secondary hull and deep curved nacelle pylons. -->
+    <path
+        android:fillColor="#10283B"
+        android:strokeColor="#8DE8FF"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:pathData="M 270,70 C 308,58 372,54 431,56 L 560,58 C 590,58 615,64 642,71 L 687,82 L 667,94 L 611,99 L 547,93 L 456,89 L 375,84 L 295,78 Z" />
+    <path
+        android:fillColor="#10283B"
+        android:strokeColor="#79DFFF"
+        android:strokeWidth="2.2"
+        android:strokeLineJoin="round"
+        android:pathData="M 28,20 C 39,12 64,10 88,13 L 520,17 C 550,18 571,24 585,33 L 563,39 L 82,37 C 55,36 36,30 28,20 Z" />
+    <path
+        android:fillColor="#10283B"
+        android:strokeColor="#8DE8FF"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:pathData="M 590,64 C 620,48 650,33 684,25 C 728,15 792,14 849,19 C 910,23 959,34 986,46 L 989,60 C 957,72 908,80 851,82 L 716,82 C 664,81 625,77 590,72 Z" />
+    <path
+        android:fillColor="#10283B"
+        android:strokeColor="#79DFFF"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:pathData="M 417,57 C 449,42 480,34 509,35 C 544,35 566,48 589,66 L 556,74 L 484,70 L 431,68 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#79DFFF"
+        android:strokeWidth="2.1"
+        android:strokeLineJoin="round"
+        android:pathData="M 67,26 L 548,27 M 621,67 C 703,59 817,58 931,66 M 633,74 C 709,75 824,76 904,74 M 447,59 C 478,51 520,51 557,61 M 809,19 L 830,11 L 861,12 L 880,21" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFA45D"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M 45,24 L 66,24 M 45,31 L 66,31 M 966,53 L 984,53" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5B9DB8"
+        android:strokeWidth="1.7"
+        android:pathData="M 325,75 L 432,76 M 696,47 C 754,39 841,39 903,48" />
+</vector>
