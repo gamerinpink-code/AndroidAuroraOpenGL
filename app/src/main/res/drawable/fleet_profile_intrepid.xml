@@ -35,4 +35,17 @@
         android:strokeColor="#5B9DB8"
         android:strokeWidth="1.7"
         android:pathData="M 785,35 C 815,37 842,41 868,46 M 732,62 L 891,61 M 334,78 L 430,82" />
+    <!-- Fine engineering pass: nacelle field coils, deflector glow, hull seams and window rows. -->
+    <path android:fillColor="#071827" android:strokeColor="#3E9FC7" android:strokeWidth="1.5"
+        android:pathData="M 74,28 L 448,29 L 468,33 L 92,34 Z M 610,29 C 672,21 751,22 817,31 L 865,40 M 640,76 C 704,72 767,74 824,78" />
+    <path android:fillColor="#173F58" android:strokeColor="#B5F3FF" android:strokeWidth="1.25"
+        android:pathData="M 82,23 L 430,26 M 95,37 L 455,38 M 602,35 C 678,28 758,29 823,36" />
+    <path android:fillColor="#00000000" android:strokeColor="#55CFFF" android:strokeWidth="1.1"
+        android:pathData="M 116,20 L 116,37 M 132,20 L 132,38 M 148,20 L 148,38 M 164,20 L 164,38 M 180,20 L 180,38 M 196,21 L 196,38 M 212,21 L 212,38 M 228,21 L 228,38 M 244,21 L 244,38 M 260,21 L 260,38 M 276,21 L 276,38 M 292,21 L 292,38 M 308,21 L 308,38 M 324,21 L 324,38 M 340,21 L 340,38 M 356,21 L 356,38 M 372,21 L 372,38 M 388,22 L 388,38" />
+    <path android:fillColor="#42CFFF" android:strokeColor="#B8F5FF" android:strokeWidth="1.2"
+        android:pathData="M 70,26 L 88,26 L 88,33 L 70,33 Z M 938,49 L 970,51 L 970,57 L 938,59 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#A4EFFF" android:strokeWidth="1.0"
+        android:pathData="M 488,49 L 543,55 L 575,66 L 594,81 M 526,87 L 579,79 L 614,68 M 674,39 L 705,36 L 747,37 M 672,61 L 735,62 L 790,64 M 215,61 L 410,60" />
+    <path android:fillColor="#8DE8FF" android:strokeColor="#D8FAFF" android:strokeWidth="0.8"
+        android:pathData="M 598,28 L 607,25 L 616,28 L 607,31 Z M 944,52 L 955,52 L 955,56 L 944,56 Z" />
 </vector>

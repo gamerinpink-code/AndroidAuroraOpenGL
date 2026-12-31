@@ -40,4 +40,19 @@
         android:strokeColor="#5B9DB8"
         android:strokeWidth="1.7"
         android:pathData="M 500,76 L 638,79 M 790,40 C 841,39 902,43 944,50" />
+    <!-- NX-class refinement: narrow saucer rim, dorsal spine, paired aft nacelles and hull panel engraving. -->
+    <path android:fillColor="#163C56" android:strokeColor="#B7F3FF" android:strokeWidth="1.3"
+        android:pathData="M 65,15 C 155,10 315,15 485,21 L 548,28 L 532,33 L 106,30 C 82,27 69,22 65,15 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#55CFFF" android:strokeWidth="1.0"
+        android:pathData="M 112,14 L 112,31 M 132,14 L 132,31 M 152,14 L 152,31 M 172,15 L 172,31 M 192,15 L 192,31 M 212,15 L 212,31 M 232,15 L 232,31 M 252,15 L 252,31 M 272,16 L 272,31 M 292,16 L 292,31 M 312,16 L 312,31 M 332,16 L 332,31 M 352,16 L 352,31 M 372,17 L 372,31 M 392,17 L 392,31 M 412,17 L 412,31 M 432,18 L 432,31 M 452,18 L 452,31" />
+    <path android:fillColor="#0B263C" android:strokeColor="#A9EFFF" android:strokeWidth="1.25"
+        android:pathData="M 630,42 C 720,28 833,25 938,42 L 972,49 L 972,57 C 868,45 764,46 675,61 L 640,66 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#55C8F0" android:strokeWidth="1.15"
+        android:pathData="M 665,47 C 744,35 851,36 946,51 M 664,76 L 772,69 L 895,68 M 292,63 L 365,40 L 419,42 L 461,60 M 321,72 L 405,69 M 470,59 L 540,57" />
+    <path android:fillColor="#45D4FF" android:strokeColor="#D7FBFF" android:strokeWidth="1.0"
+        android:pathData="M 950,47 L 980,49 L 982,57 L 950,59 Z M 62,17 L 83,17 L 83,24 L 62,24 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFA45D" android:strokeWidth="1.2"
+        android:pathData="M 96,13 L 96,28 M 104,13 L 104,28 M 112,14 L 112,28" />
+    <path android:fillColor="#00000000" android:strokeColor="#A4EFFF" android:strokeWidth="0.95"
+        android:pathData="M 510,49 L 576,47 L 630,43 M 523,79 L 601,83 L 652,82 M 740,32 L 777,24 L 813,27" />
 </vector>

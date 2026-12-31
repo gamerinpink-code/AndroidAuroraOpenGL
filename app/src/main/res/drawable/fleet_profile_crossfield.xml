@@ -40,4 +40,19 @@
         android:strokeColor="#5B9DB8"
         android:strokeWidth="1.7"
         android:pathData="M 750,31 C 800,29 854,32 900,37 M 460,59 L 596,57" />
+    <!-- Crossfield-class refinement: large upper engine, lower field housing, offset hull layers and coil segmentation. -->
+    <path android:fillColor="#163C56" android:strokeColor="#B8F4FF" android:strokeWidth="1.3"
+        android:pathData="M 28,15 C 120,10 310,14 520,19 L 622,25 L 641,30 L 82,28 C 52,26 34,22 28,15 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#55CFFF" android:strokeWidth="1.0"
+        android:pathData="M 88,14 L 88,30 M 108,14 L 108,30 M 128,14 L 128,30 M 148,14 L 148,30 M 168,15 L 168,30 M 188,15 L 188,30 M 208,15 L 208,30 M 228,15 L 228,30 M 248,15 L 248,30 M 268,15 L 268,30 M 288,16 L 288,30 M 308,16 L 308,30 M 328,16 L 328,30 M 348,16 L 348,30 M 368,16 L 368,30 M 388,17 L 388,30 M 408,17 L 408,30 M 428,17 L 428,30 M 448,17 L 448,30 M 468,18 L 468,30 M 488,18 L 488,30" />
+    <path android:fillColor="#0B263C" android:strokeColor="#A9F0FF" android:strokeWidth="1.3"
+        android:pathData="M 695,14 C 774,6 882,14 968,33 L 976,41 C 880,25 784,21 705,30 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#54C8F1" android:strokeWidth="1.15"
+        android:pathData="M 701,22 C 776,13 874,20 949,36 M 720,53 L 818,52 L 914,49 M 628,34 L 667,47 L 707,54 M 638,77 C 669,65 690,61 725,59 M 460,83 L 553,93 L 604,92" />
+    <path android:fillColor="#46D4FF" android:strokeColor="#D8FBFF" android:strokeWidth="1.0"
+        android:pathData="M 949,32 L 980,36 L 985,43 L 952,41 Z M 28,17 L 49,17 L 49,24 L 28,24 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFA45D" android:strokeWidth="1.2"
+        android:pathData="M 63,13 L 63,28 M 71,13 L 71,28 M 79,13 L 79,28" />
+    <path android:fillColor="#00000000" android:strokeColor="#A4EFFF" android:strokeWidth="0.95"
+        android:pathData="M 746,29 L 790,26 L 843,30 M 421,51 L 515,49 M 470,74 L 555,85" />
 </vector>
