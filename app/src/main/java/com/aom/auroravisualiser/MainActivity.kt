@@ -64,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioEngine: AudioEngine
     private lateinit var glView: AuroraGLSurfaceView
     private lateinit var hudLabel: TextView
+    private lateinit var fleetIdentityLabel: TextView
     private lateinit var hudPopupRoot: FrameLayout
     private lateinit var hudPopupText: TextView
     private lateinit var hudPopup: PopupWindow
@@ -353,6 +354,24 @@ class MainActivity : AppCompatActivity() {
             addView(trackArtistView)
         }
 
+        fleetIdentityLabel = TextView(this).apply {
+            setTextColor(Color.rgb(104, 226, 255))
+            textSize = if (isTelevisionDevice()) 17f else 12.5f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            letterSpacing = 0.12f
+            setLineSpacing(dp(2).toFloat(), 1.0f)
+            setShadowLayer(8f, 0f, 2f, Color.argb(220, 0, 0, 0))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(92, 5, 14, 28))
+                cornerRadius = dp(5).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), Color.argb(145, 65, 190, 225))
+            }
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
+        }
+
         // Transparent, borderless Now Playing overlay centered at the top (auto-fades after 5 seconds)
         nowPlayingCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -409,6 +428,15 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             ))
+            addView(fleetIdentityLabel, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.START
+            ).apply {
+                val hMargin = if (isTelevisionDevice()) dp(48) else dp(18)
+                val bMargin = if (isTelevisionDevice()) dp(38) else dp(20)
+                setMargins(hMargin, 0, hMargin, bMargin)
+            })
             addView(hudLabel, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -1010,7 +1038,11 @@ class MainActivity : AppCompatActivity() {
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 lastInputWasTouch = true
-                toggleControlPanel()
+                if (isStardustWarpActive() && e.x >= width * 0.78f) {
+                    changeFleetShip()
+                } else {
+                    toggleControlPanel()
+                }
                 return true
             }
 
@@ -1038,7 +1070,9 @@ class MainActivity : AppCompatActivity() {
                 if (abs(dx) > abs(dy)) {
                     if (abs(dx) >= minSwipeDist && abs(velocityX) >= minSwipeVel) {
                         lastInputWasTouch = true
-                        if (dx < 0f) nextPreset() else prevPreset()
+                        if (isStardustWarpActive() && e1.x >= width * 0.78f) {
+                            changeFleetShip()
+                        } else if (dx < 0f) nextPreset() else prevPreset()
                         return true
                     }
                 } else {
@@ -1071,6 +1105,7 @@ class MainActivity : AppCompatActivity() {
             if (!isFirstTrack && Presets.ALL.getOrNull(presetIdx)?.name?.contains("Stardust", ignoreCase = true) == true) {
                 glView.queueEvent {
                     glView.renderer.cycleStarshipWithWarp()
+                runOnUiThread { updateFleetIdentity() }
                 }
             }
         }
@@ -1282,7 +1317,7 @@ class MainActivity : AppCompatActivity() {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 lastInputWasTouch = false
-                nextPreset()
+                if (isStardustWarpActive()) changeFleetShip() else nextPreset()
                 return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1347,6 +1382,27 @@ class MainActivity : AppCompatActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
+    private fun isStardustWarpActive(): Boolean =
+        Presets.ALL.getOrNull(presetIdx)?.name?.contains("Stardust", ignoreCase = true) == true
+
+    private fun updateFleetIdentity() {
+        if (!::fleetIdentityLabel.isInitialized) return
+        val visible = splashDone && isStardustWarpActive()
+        fleetIdentityLabel.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible) {
+            val spec = com.aom.auroravisualiser.gl.StarshipMesh.FLEET[
+                glView.renderer.getStarshipIndex().coerceIn(0, com.aom.auroravisualiser.gl.StarshipMesh.SHIP_COUNT - 1)
+            ]
+            fleetIdentityLabel.text = "STARFLEET  •  UNITED FEDERATION OF PLANETS\n${spec.name}\n${spec.registry}  |  ${spec.shipClass.uppercase(Locale.US)}"
+        }
+    }
+
+    private fun changeFleetShip() {
+        if (!isStardustWarpActive()) return
+        glView.queueEvent { glView.renderer.cycleStarshipWithWarp() }
+        mainHandler.postDelayed({ updateFleetIdentity() }, 650L)
+    }
+
     private fun buildHudText(): String {
         val pName = Presets.ALL[presetIdx].name
         val cName = Presets.PALETTES[paletteIdx].name
@@ -1367,6 +1423,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         glView.renderer.activePresetIndex = presetIdx
         glView.renderer.activePaletteIndex = paletteIdx
+        updateFleetIdentity()
         prefs.edit().putInt("last_preset", presetIdx).apply()
         updateControlPanelState()
 
