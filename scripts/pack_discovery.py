@@ -29,7 +29,9 @@ for node in scene.graph.nodes_geometry:
     emissive=getattr(mat,'emissiveFactor',[0,0,0])
     emissive=[0,0,0] if emissive is None else list(emissive)
     ring_name = f'{node} {geometry_name}'.lower().replace('-', '_').replace(' ', '_')
-    ring = ('saucer_ring_inner' in ring_name or 'saucer_ring_outer' in ring_name)
+    inner_ring = 'saucer_ring_inner' in ring_name
+    outer_ring = 'saucer_ring_outer' in ring_name
+    ring = inner_ring or outer_ring
     pivot=list(transform[:3,3]) if ring else [0,0,0]
     for p,n,t in zip(pos,normals,uv): vertices.append((*map(float,p),*map(float,n),float(t[0]),float(t[1])))
     face=mesh.faces.astype('uint32').reshape(-1)
@@ -38,7 +40,7 @@ for node in scene.graph.nodes_geometry:
                   'color':color,'emissive':[float(x) for x in emissive],
                   'metallic':float(getattr(mat,'metallicFactor',0.2) or 0.0),
                   'roughness':float(getattr(mat,'roughnessFactor',0.6) or 0.6),
-                  'pivot':pivot,'ring':ring,'textured':tex is not None})
+                  'pivot':pivot,'ring':ring,'innerRing':inner_ring,'textured':tex is not None})
     vertex_base += len(pos); index_base += len(face)
 with (out/'discovery.mesh').open('wb') as f:
     f.write(b'DSC1'); f.write(struct.pack('<II',len(vertices),len(indices)))

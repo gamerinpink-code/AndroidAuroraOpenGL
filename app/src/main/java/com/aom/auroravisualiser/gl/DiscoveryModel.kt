@@ -14,7 +14,7 @@ import kotlin.random.Random
 class DiscoveryModel(private val context: Context) {
     private data class Part(
         val name: String, val first: Int, val count: Int, val color: FloatArray,
-        val emissive: FloatArray, val pivot: FloatArray, val ring: Boolean, val textured: Boolean
+        val emissive: FloatArray, val pivot: FloatArray, val ring: Boolean, val innerRing: Boolean, val textured: Boolean
     )
     private var program = 0
     private var vbo = 0
@@ -62,7 +62,7 @@ class DiscoveryModel(private val context: Context) {
                     floats("color",4,floatArrayOf(.78f,.82f,.9f,1f)),
                     floats("emissive",3,floatArrayOf(0f,0f,0f)),
                     floats("pivot",3,floatArrayOf(0f,0f,0f)),
-                    o.optBoolean("ring",false), o.optBoolean("textured",false))
+                    o.optBoolean("ring",false), o.optBoolean("innerRing",o.getString("name").contains("Ring_Inner",true)), o.optBoolean("textured",false))
             }
             parts = parsed
             val ids = IntArray(2)
@@ -138,7 +138,7 @@ class DiscoveryModel(private val context: Context) {
         GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2,2,GLES30.GL_FLOAT,false,stride,24)
         for (part in parts) {
             System.arraycopy(baseModel,0,modelScratch,0,16)
-            val isInnerRing = part.name.contains("Ring_Inner", ignoreCase = true)
+            val isInnerRing = part.innerRing
             // Hull and outer ring spin around the longitudinal Z axis.
             // Hold the inner saucer ring still for the duration of the spore manoeuvre.
             if (shipSpinDegrees != 0f && !isInnerRing) {
