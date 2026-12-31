@@ -106,10 +106,6 @@ class DiscoveryModel(private val context: Context) {
             hasEmissiveLoc=GLES30.glGetUniformLocation(program,"uHasEmissive")
             timeLoc=GLES30.glGetUniformLocation(program,"uTime")
             sporeLoc=GLES30.glGetUniformLocation(program,"uSpore")
-            GLES30.glUniform1i(baseSamplerLoc,0)
-            GLES30.glUniform1i(normalSamplerLoc,1)
-            GLES30.glUniform1i(ormSamplerLoc,2)
-            GLES30.glUniform1i(emissiveSamplerLoc,3)
             val counts = JSONObject(json).getJSONObject("textureCounts")
             baseTextures = loadTextureSet("base",counts.optInt("base",0))
             normalTextures = loadTextureSet("normal",counts.optInt("normal",0))
@@ -167,6 +163,10 @@ class DiscoveryModel(private val context: Context) {
     fun draw(viewProj: FloatArray, baseModel: FloatArray, cameraX: Float, cameraY: Float, cameraZ: Float, flowTime: Float, sporeAmount: Float = 0f, shipSpinDegrees: Float = 0f) {
         if (!ready) return
         GLES30.glUseProgram(program)
+        GLES30.glUniform1i(baseSamplerLoc,0)
+        GLES30.glUniform1i(normalSamplerLoc,1)
+        GLES30.glUniform1i(ormSamplerLoc,2)
+        GLES30.glUniform1i(emissiveSamplerLoc,3)
         GLES30.glUniformMatrix4fv(viewLoc,1,false,viewProj,0)
         GLES30.glUniform3f(camLoc,cameraX,cameraY,cameraZ)
         GLES30.glUniform1f(timeLoc,flowTime)
