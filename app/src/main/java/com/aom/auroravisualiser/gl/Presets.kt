@@ -583,9 +583,10 @@ object Presets {
             vec3 up = normalize(cross(right, centre));
             vec2 p = vec2(dot(rd, right), dot(rd, up)) / max(facing, 0.001) / scale;
             float r = length(p);
-            float ring = 1.0 - smoothstep(0.012, 0.026, abs(r - 0.78));
-            float innerRing = 1.0 - smoothstep(0.012, 0.025, abs(r - 0.48));
-            float hub = 1.0 - smoothstep(0.10, 0.15, length(p));
+            float ring = 1.0 - smoothstep(0.022, 0.052, abs(r - 0.78));
+            float innerRing = 1.0 - smoothstep(0.018, 0.040, abs(r - 0.48));
+            float outerSpine = 1.0 - smoothstep(0.012, 0.028, abs(r - 0.94));
+            float hub = 1.0 - smoothstep(0.13, 0.19, length(p));
             float spoke = 0.0;
             for (int k = 0; k < 4; k++) {
                 float a = float(k) * 1.5707963 + 0.18;
@@ -604,9 +605,16 @@ object Presets {
                     * (1.0 - smoothstep(0.20, 0.36, abs(dot(armP, axis))));
             }
             float lights = pow(max(sin(atan(p.y,p.x) * 12.0 + phase * 0.7), 0.0), 12.0);
-            vec3 stationCol = vec3(0.20, 0.62, 0.95) * (ring * 0.72 + innerRing * 0.44 + spoke * 0.24 + dockingArms * 0.32 + hub * 0.72);
-            stationCol += vec3(0.32, 0.92, 1.0) * lights * (ring + innerRing) * 0.65;
-            return stationCol * (1.0 - smoothstep(1.10, 1.30, r));
+            float truss = 1.0 - smoothstep(0.010, 0.022, abs(r - 0.62));
+            float habitatPods = 0.0;
+            for (int k = 0; k < 8; k++) {
+                float a = float(k) * 0.7853981 + phase * 0.002;
+                vec2 pod = p - vec2(cos(a), sin(a)) * 0.79;
+                habitatPods += (1.0 - smoothstep(0.105, 0.155, length(pod))) * 0.72;
+            }
+            vec3 stationCol = vec3(0.20, 0.62, 0.95) * (ring * 0.92 + innerRing * 0.58 + outerSpine * 0.62 + truss * 0.28 + spoke * 0.38 + dockingArms * 0.42 + hub * 0.92 + habitatPods * 0.48);
+            stationCol += vec3(0.32, 0.92, 1.0) * lights * (ring + innerRing + outerSpine) * 0.72;
+            return stationCol * (1.0 - smoothstep(1.12, 1.34, r));
         }
 
         void main() {
@@ -653,10 +661,15 @@ object Presets {
             // Keep their positions and surface maps independent of audio phase.
             vec3 planetA = normalize(uCamFwd + uCamRight * 0.34 + uCamUp * 0.16);
             vec3 planetB = normalize(uCamFwd - uCamRight * 0.52 - uCamUp * 0.22);
-            vec3 stationDir = normalize(uCamFwd + uCamRight * 0.58 + uCamUp * 0.30);
-            col += planetSurface(rd, planetA, 0.108, vec3(0.025,0.12,0.22), vec3(0.16,0.50,0.54), 0.0) * 0.88;
-            col += planetSurface(rd, planetB, 0.073, vec3(0.19,0.075,0.028), vec3(0.68,0.34,0.12), 0.0) * 0.78;
-            col += distantStation(rd, stationDir, 0.047, uPhase) * 0.92;
+            vec3 stationDir = normalize(uCamFwd + uCamRight * 0.54 - uCamUp * 0.34);
+            // A tiny camera-space shear makes distant worlds react to warp without
+            // changing their depth or appreciably changing their apparent size.
+            vec3 landmarkRd = normalize(rd
+                + uWarpRight * (dot(rd, uWarpFwd) * surgeC * 0.012)
+                + uWarpUp * (dot(rd, uWarpFwd) * surgeC * 0.006));
+            col += planetSurface(landmarkRd, planetA, 0.108, vec3(0.025,0.12,0.22), vec3(0.16,0.50,0.54), 0.0) * 0.88;
+            col += planetSurface(landmarkRd, planetB, 0.073, vec3(0.19,0.075,0.028), vec3(0.68,0.34,0.12), 0.0) * 0.78;
+            col += distantStation(rd, stationDir, 0.064, uPhase) * 1.08;
 
             // Broad, layered nebula clouds. The central flight lane stays readable.
             vec3 nebulaCoord = rd * 4.2;
@@ -664,10 +677,12 @@ object Presets {
             float nebulaB = nebulaNoise(nebulaCoord * 2.25 + vec3(7.4, 3.2, 1.8));
             float nebulaC = nebulaNoise(nebulaCoord * 4.1 + vec3(1.3, 8.1, 5.2));
             float nebulaShape = nebulaA * 0.56 + nebulaB * 0.29 + nebulaC * 0.15;
-            float nebulaCloud = smoothstep(0.43, 0.70, nebulaShape);
-            float nebulaMask = (1.0 - smoothstep(0.13, 0.62, rad)) * nebulaCloud;
-            vec3 nebulaTint = mix(vec3(0.045,0.13,0.42), vec3(0.30,0.055,0.48), smoothstep(0.48,0.76,nebulaB));
-            col += nebulaTint * nebulaMask * (0.15 + bassC * 0.035 + beatC * 0.025);
+            float nebulaCloud = smoothstep(0.39, 0.68, nebulaShape);
+            float nebulaMask = (1.0 - smoothstep(0.18, 0.88, rad)) * nebulaCloud;
+            vec3 nebulaTint = mix(vec3(0.055,0.16,0.48), vec3(0.38,0.075,0.58), smoothstep(0.45,0.73,nebulaB));
+            float nebulaFilament = smoothstep(0.52, 0.76, nebulaC) * nebulaMask;
+            col += nebulaTint * nebulaMask * (0.24 + bassC * 0.045 + beatC * 0.035);
+            col += mix(vec3(0.12,0.28,0.68), vec3(0.58,0.16,0.72), nebulaB) * nebulaFilament * 0.10;
 
             // Fine distant pinpricks remain visible between the larger warp streaks.
             vec2 dustSpace = tunnelPlane * 62.0 + vec2(7.1, uStarFlowPhase * 3.0);
