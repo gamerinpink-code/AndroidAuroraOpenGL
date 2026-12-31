@@ -368,8 +368,9 @@ class MainActivity : AppCompatActivity() {
                 setStroke(dp(1).coerceAtLeast(1), Color.argb(145, 65, 190, 225))
             }
             visibility = View.GONE
-            isClickable = false
+            isClickable = true
             isFocusable = false
+            setOnClickListener { changeFleetShip() }
         }
 
         // Transparent, borderless Now Playing overlay centered at the top (auto-fades after 5 seconds)
@@ -1393,14 +1394,22 @@ class MainActivity : AppCompatActivity() {
             val spec = com.aom.auroravisualiser.gl.StarshipMesh.FLEET[
                 glView.renderer.getStarshipIndex().coerceIn(0, com.aom.auroravisualiser.gl.StarshipMesh.SHIP_COUNT - 1)
             ]
-            fleetIdentityLabel.text = "STARFLEET  •  UNITED FEDERATION OF PLANETS\n${spec.name}\n${spec.registry}  |  ${spec.shipClass.uppercase(Locale.US)}"
+            val blueprint = when (spec.id) {
+                0 -> "  ───────╱▔▔▔▔▔╲────────\n  ══════╱  VOYAGER  ╲══════"
+                1 -> "  ───────╱▔▔▔▔▔▔╲───────\n  ══════╱  NCC-1701  ╲════"
+                2 -> "  ──────╱▔▔▔▔▔▔▔▔╲──────\n  ═════╱ ENTERPRISE-D ╲═══"
+                3 -> "  ──────╱▔▔▔▔▔▔▔╲───────\n  ═════╱  DISCOVERY  ╲════"
+                else -> "  ───────╱▔▔▔▔▔╲────────\n  ══════╱   NX-01   ╲═════"
+            }
+            fleetIdentityLabel.text = "STARFLEET  •  UNITED FEDERATION OF PLANETS\n${spec.name}\n${spec.registry}  |  ${spec.shipClass.uppercase(Locale.US)}\n$blueprint\nTAP HERE TO CHANGE SHIP"
         }
     }
 
     private fun changeFleetShip() {
         if (!isStardustWarpActive()) return
         glView.queueEvent { glView.renderer.cycleStarshipWithWarp() }
-        mainHandler.postDelayed({ updateFleetIdentity() }, 650L)
+        // Warp-out reaches the ship swap at about 870 ms. Read identity after the renderer commits it.
+        mainHandler.postDelayed({ updateFleetIdentity() }, 1050L)
     }
 
     private fun buildHudText(): String {
