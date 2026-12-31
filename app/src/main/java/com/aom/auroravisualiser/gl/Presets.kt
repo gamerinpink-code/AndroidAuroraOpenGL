@@ -632,6 +632,7 @@ object Presets {
         uniform mat4 uModel;
         uniform vec2 uNacelleCS;
         uniform float uShipType;
+        uniform float uFlowTime;
 
         out vec3 vLocalPos;
         out vec3 vLocalNorm;
@@ -644,6 +645,20 @@ object Presets {
             vec3 p = aPos;
             vec3 n = aNormal;
             float part = floor(aPartId + 0.5);
+
+            // Discovery's concentric saucer rings are independent assemblies.
+            // The outer ring turns slowly; the inner spore-drive ring counter-rotates.
+            if (uShipType > 2.5 && uShipType < 3.5) {
+                float ringAngle = 0.0;
+                if (abs(part - 0.0) < 0.2) ringAngle = uFlowTime * 0.16;
+                else if (abs(part - 10.0) < 0.2) ringAngle = -uFlowTime * 0.34;
+                if (abs(part - 0.0) < 0.2 || abs(part - 10.0) < 0.2) {
+                    float cs = cos(ringAngle);
+                    float sn = sin(ringAngle);
+                    p.xz = mat2(cs, -sn, sn, cs) * p.xz;
+                    n.xz = mat2(cs, -sn, sn, cs) * n.xz;
+                }
+            }
 
             if (uShipType < 0.5) {
                 float c = uNacelleCS.x;
