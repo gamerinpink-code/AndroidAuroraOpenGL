@@ -1117,10 +1117,7 @@ class MainActivity : AppCompatActivity() {
             val isFirstTrack = lastTrackKey == null
             lastTrackKey = trackKey
             if (!isFirstTrack && Presets.ALL.getOrNull(presetIdx)?.name?.contains("Stardust", ignoreCase = true) == true) {
-                glView.queueEvent {
-                    glView.renderer.cycleStarshipWithWarp()
-                runOnUiThread { updateFleetIdentity() }
-                }
+                cycleFleetShipAfterTrackChange()
             }
         }
         if (!::nowPlayingCard.isInitialized) return
@@ -1415,6 +1412,31 @@ class MainActivity : AppCompatActivity() {
                 shipClass = spec.shipClass.uppercase(Locale.US)
             )
             fleetIdentityLabel.alpha = 1f
+        }
+    }
+
+    /**
+     * Track changes request a warp asynchronously. The renderer keeps the outgoing
+     * ship active until warp-out completes, then swaps to the incoming ship.
+     * Do not refresh the LCARS identity immediately after queuing the request:
+     * wait for the renderer's actual index swap so Discovery's spore arrival and
+     * the displayed vessel identity stay in sync.
+     */
+    private fun cycleFleetShipAfterTrackChange() {
+        glView.queueEvent {
+            val targetShip = glView.renderer.cycleStarshipWithWarp()
+            val startedAt = SystemClock.uptimeMillis()
+            val syncIdentity = object : Runnable {
+                override fun run() {
+                    val currentShip = glView.renderer.getStarshipIndex()
+                    if (currentShip == targetShip || SystemClock.uptimeMillis() - startedAt > 6000L) {
+                        updateFleetIdentity()
+                    } else {
+                        mainHandler.postDelayed(this, 40L)
+                    }
+                }
+            }
+            mainHandler.post { mainHandler.post(syncIdentity) }
         }
     }
 
