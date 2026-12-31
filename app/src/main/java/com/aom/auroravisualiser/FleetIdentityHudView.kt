@@ -3,18 +3,19 @@ package com.aom.auroravisualiser
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.view.View
+import kotlin.math.min
 
 /**
- * Compact LCARS fleet identifier.
- *
- * Each class is rendered from its own Android VectorDrawable asset. The assets are
- * original, simplified side-elevation interpretations guided by published profile
- * references; no blueprint sheet or third-party raster artwork is bundled.
+ * Compact LCARS fleet identifier with class-specific technical side profiles.
+ * The profile artwork is fitted by its intrinsic aspect ratio so the ship geometry
+ * is never stretched to fill the HUD.
  */
 class FleetIdentityHudView(
     context: Context,
@@ -23,7 +24,7 @@ class FleetIdentityHudView(
 ) : View(context) {
 
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(238, 3, 8, 18)
+        color = Color.argb(242, 3, 8, 18)
     }
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -54,6 +55,19 @@ class FleetIdentityHudView(
         color = Color.rgb(105, 190, 215)
         textSize = 7f
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+    private val profileBed = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(34, 72, 166, 205)
+        strokeWidth = 0.45f
+    }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(46, 45, 165, 255)
+        style = Paint.Style.FILL
+    }
+    private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(150, 105, 190, 215)
+        strokeWidth = 0.7f
     }
 
     private var shipName = "U.S.S. VOYAGER"
@@ -103,11 +117,54 @@ class FleetIdentityHudView(
         canvas.drawText("$registry   /   $shipClass", 28f, 54f, sub)
         canvas.drawLine(27f, 58f, 365f, 58f, divider)
 
-        // Dedicated class artwork: the profile is an asset, not a text glyph or a
-        // shared generic drawing. One true side elevation is shown per vessel class.
+        // Recessed engineering-display bed, subtle depth grid and scale ticks.
+        val profileArea = RectF(25f, 60f, 366f, 100f)
+        profileBed.shader = LinearGradient(
+            profileArea.left, profileArea.top, profileArea.left, profileArea.bottom,
+            intArrayOf(Color.rgb(8, 28, 48), Color.rgb(4, 12, 25), Color.rgb(9, 23, 39)),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(profileArea, 3f, 3f, profileBed)
+        profileBed.shader = null
+        for (x in 39..351 step 20) {
+            canvas.drawLine(x.toFloat(), 62f, x.toFloat(), 98f, grid)
+        }
+        for (y in 68..94 step 13) {
+            canvas.drawLine(27f, y.toFloat(), 364f, y.toFloat(), grid)
+        }
+        for (x in 42..350 step 34) {
+            canvas.drawLine(x.toFloat(), 96f, x.toFloat(), 99f, guide)
+        }
+        canvas.drawRoundRect(RectF(26f, 61f, 365f, 99f), 2f, 2f, glow)
+
+        // Draw a faint displaced hull pass for dimensional separation, then the
+        // crisp cyan technical linework. Intrinsic dimensions preserve ship shape.
         profileDrawable?.let { drawable ->
-            drawable.setBounds(24, 60, 366, 99)
+            val intrinsicW = drawable.intrinsicWidth.coerceAtLeast(1).toFloat()
+            val intrinsicH = drawable.intrinsicHeight.coerceAtLeast(1).toFloat()
+            val availableW = 334f
+            val availableH = 36f
+            val fit = min(availableW / intrinsicW, availableH / intrinsicH)
+            val drawW = intrinsicW * fit
+            val drawH = intrinsicH * fit
+            val left = 195f - drawW / 2f
+            val top = 79.5f - drawH / 2f
+
+            val profileSave = canvas.save()
+            canvas.translate(left, top + 1.25f)
+            canvas.scale(fit, fit)
+            drawable.alpha = 72
+            drawable.setBounds(0, 0, intrinsicW.toInt(), intrinsicH.toInt())
             drawable.draw(canvas)
+            canvas.restoreToCount(profileSave)
+
+            val crispSave = canvas.save()
+            canvas.translate(left, top)
+            canvas.scale(fit, fit)
+            drawable.alpha = 255
+            drawable.setBounds(0, 0, intrinsicW.toInt(), intrinsicH.toInt())
+            drawable.draw(canvas)
+            canvas.restoreToCount(crispSave)
         } ?: canvas.drawText("CLASS PROFILE UNAVAILABLE", 28f, 83f, micro)
 
         canvas.drawLine(27f, 102f, 365f, 102f, divider)
