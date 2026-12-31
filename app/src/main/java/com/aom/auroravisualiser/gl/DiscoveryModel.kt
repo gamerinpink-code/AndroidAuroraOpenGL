@@ -149,7 +149,7 @@ class DiscoveryModel(private val context: Context) {
         GLES30.glGenTextures(count,ids,0)
         for (i in 0 until count) {
             val bitmap = runCatching {
-                context.assets.open("discovery_${kind}_%02d.webp".format(i)).use { BitmapFactory.decodeStream(it) }
+                context.assets.open("discovery/discovery_${kind}_%02d.webp".format(i)).use { BitmapFactory.decodeStream(it) }
             }.getOrNull() ?: continue
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,ids[i])
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR)
