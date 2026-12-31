@@ -369,8 +369,8 @@ class MainActivity : AppCompatActivity() {
 
         fleetIdentityLabel = FleetIdentityHudView(
             this,
-            if (isTelevisionDevice()) dp(520) else dp(390),
-            if (isTelevisionDevice()) dp(210) else dp(154)
+            if (isTelevisionDevice()) dp(480) else dp(360),
+            if (isTelevisionDevice()) dp(190) else dp(145)
         ).apply {
             visibility = View.GONE
             isClickable = true
