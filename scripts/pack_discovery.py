@@ -66,6 +66,32 @@ def make_tangents(pos, normals, uv, faces):
         out_t[i, 3] = handed
     return out_t.astype(np.float32)
 
+def connected_vertex_components(edges, vertex_count):
+    # Small deterministic union-find implementation; no networkx/scipy backend needed.
+    parent = list(range(vertex_count))
+    rank = [0] * vertex_count
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    def union(a, b):
+        ra, rb = find(int(a)), find(int(b))
+        if ra == rb:
+            return
+        if rank[ra] < rank[rb]:
+            ra, rb = rb, ra
+        parent[rb] = ra
+        if rank[ra] == rank[rb]:
+            rank[ra] += 1
+    for a, b in edges:
+        union(a, b)
+    groups = {}
+    for vertex in range(vertex_count):
+        root = find(vertex)
+        groups.setdefault(root, []).append(vertex)
+    return [np.asarray(ids, dtype=np.int64) for ids in groups.values() if ids]
+
 def process_part(node_name, mesh, transform, ring_role='fixed'):
     global vertex_base, index_base
     if not isinstance(mesh, trimesh.Trimesh) or len(mesh.vertices) == 0:
@@ -134,7 +160,7 @@ for node in scene.graph.nodes_geometry:
     # This source mesh is a compound object: separate inner/outer cyan tracks,
     # the fixed outer-rim track, ventral dome ring and bridge details.
     # Split connected components so tracks rotate with their matching hull rings.
-    components = trimesh.graph.connected_components(mesh.edges_unique, min_len=1)
+    components = connected_vertex_components(mesh.edges_unique, len(mesh.vertices))
     component_records = []
     for ids in components:
         mask = np.isin(mesh.faces, ids).all(axis=1)
