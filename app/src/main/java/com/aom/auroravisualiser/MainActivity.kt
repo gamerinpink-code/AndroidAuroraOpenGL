@@ -303,13 +303,17 @@ class MainActivity : AppCompatActivity() {
 
         // Transparent, borderless centered "NO AUDIO DETECTED" banner
         noAudioBanner = TextView(this).apply {
-            text = "NO AUDIO DETECTED"
-            setTextColor(Color.argb(220, 255, 255, 255))
-            background = null
-            setShadowLayer(10f, 0f, 2f, Color.argb(230, 0, 0, 0))
-            textSize = 19f
-            letterSpacing = 0.12f
-            typeface = Typeface.DEFAULT_BOLD
+            text = "AUDIO INPUT  /  WAITING"
+            setTextColor(Color.rgb(168, 226, 245))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(218, 4, 12, 25))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), Color.argb(190, 255, 166, 78))
+            }
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            textSize = 11.5f
+            letterSpacing = 0.07f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
             alpha = 0f
         }
@@ -365,8 +369,8 @@ class MainActivity : AppCompatActivity() {
 
         fleetIdentityLabel = FleetIdentityHudView(
             this,
-            if (isTelevisionDevice()) dp(430) else dp(320),
-            if (isTelevisionDevice()) dp(154) else dp(126)
+            if (isTelevisionDevice()) dp(520) else dp(390),
+            if (isTelevisionDevice()) dp(210) else dp(154)
         ).apply {
             visibility = View.GONE
             isClickable = true
@@ -428,8 +432,11 @@ class MainActivity : AppCompatActivity() {
             addView(noAudioBanner, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            ))
+                Gravity.TOP or Gravity.END
+            ).apply {
+                val edge = if (isTelevisionDevice()) dp(42) else dp(14)
+                setMargins(edge, edge, edge, 0)
+            })
             addView(fleetIdentityLabel, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -740,12 +747,17 @@ class MainActivity : AppCompatActivity() {
     private fun createHudTextView(): TextView {
         val isTv = isTelevisionDevice()
         return TextView(this).apply {
-            setTextColor(Color.WHITE)
-            background = null
-            setShadowLayer(10f, 0f, 2f, Color.argb(245, 0, 0, 0))
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            setLineSpacing(dp(3).toFloat(), 1.0f)
-            textSize = if (isTv) 17f else 13.5f
+            setTextColor(Color.rgb(218, 238, 248))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(205, 4, 10, 22))
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), Color.argb(115, 76, 190, 225))
+            }
+            setShadowLayer(5f, 0f, 1f, Color.argb(150, 0, 0, 0))
+            setPadding(dp(11), dp(7), dp(11), dp(7))
+            setLineSpacing(dp(2).toFloat(), 1.0f)
+            textSize = if (isTv) 14f else 11.5f
+            maxWidth = dp(if (isTv) 680 else 520)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             isClickable = false
             isFocusable = false
@@ -1432,11 +1444,12 @@ class MainActivity : AppCompatActivity() {
         val gainStr = String.format(Locale.US, "%.1fx", gainValue)
         val slideStr = if (slideshowEnabled) "Auto-Cycle: ON" else "Auto-Cycle: OFF"
         val controlsHint = if (lastInputWasTouch) {
-            "Tap Controls   Swipe ◀︎▶︎ Preset   Swipe ▲︎▼︎ Color   2×Tap Gain   Hold Auto"
+            "SWIPE  ◀ ▶  PRESET   •   ▲ ▼  COLOUR   •   DOUBLE-TAP  GAIN   •   HOLD  AUTO"
         } else {
-            "OK / Menu Controls   ◀︎ ▶︎ Preset   ▲︎ ▼︎ Color   Hold OK Auto"
+            "D-PAD  ◀ ▶  PRESET   •   ▲ ▼  COLOUR   •   HOLD  OK  AUTO"
         }
-        return "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr  •  $slideStr  (${audioEngine.statusText})\n$controlsHint"
+        return "STARDUST WARP   /   $pName   •   $cName   •   GAIN $gainStr   •   AUTO " +
+            (if (slideshowEnabled) "ON" else "OFF") + "\n$controlsHint"
     }
 
     private fun applySelection(
