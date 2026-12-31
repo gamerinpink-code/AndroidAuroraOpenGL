@@ -161,10 +161,10 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
 
     fun cycleStarshipWithWarp(): Int {
         if (shipShuffleBag.isEmpty()) {
-            shipShuffleBag.addAll((0 until StarshipMesh.SHIP_COUNT).filter { it != lastShuffledShip })
+            shipShuffleBag.addAll(0 until StarshipMesh.SHIP_COUNT)
             shipShuffleBag.shuffle()
-            if (shipShuffleBag.isNotEmpty() && shipShuffleBag.first() == lastShuffledShip) {
-                val swapIndex = if (shipShuffleBag.size > 1) 1 else 0
+            if (shipShuffleBag.size > 1 && shipShuffleBag.first() == lastShuffledShip) {
+                val swapIndex = 1
                 val first = shipShuffleBag[0]
                 shipShuffleBag[0] = shipShuffleBag[swapIndex]
                 shipShuffleBag[swapIndex] = first
