@@ -361,9 +361,10 @@ class Nx01Model(private val context: Context) {
 
                 if (uMaterialId == 0) {
                     vec3 texColor = texture(uAlbedoMap, vUv).rgb;
-                    albedo = pow(texColor, vec3(2.2));
+                    // Soften the tile contrast while retaining the supplied hull plating detail.
+                    albedo = mix(vec3(0.62, 0.66, 0.72), pow(texColor, vec3(2.2)), 0.68);
                     vec3 mrao = texture(uMraoMap, vUv).rgb;
-                    ao = mix(1.0, mrao.r, 0.62);
+                    ao = mix(1.0, mrao.r, 0.38);
                     roughness = clamp(mrao.g, 0.16, 0.96);
                     metallic = clamp(mrao.b, 0.0, 1.0);
 
