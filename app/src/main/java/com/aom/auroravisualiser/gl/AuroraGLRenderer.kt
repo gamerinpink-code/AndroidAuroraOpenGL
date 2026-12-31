@@ -139,6 +139,8 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
     fun getStarshipIndex(): Int = starshipIndex
     private var starshipProgram = 0
     private var starshipIndex = StarshipMesh.SHIP_VOYAGER
+    private val shipShuffleBag = mutableListOf<Int>()
+    private var lastShuffledShip = StarshipMesh.SHIP_VOYAGER
     private var starshipDecalTex = 0
     private var shipTypeLoc = -1
     private var shipDecalAtlasLoc = -1
@@ -158,7 +160,19 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
     }
 
     fun cycleStarshipWithWarp(): Int {
-        val next = (starshipIndex + 1) % StarshipMesh.SHIP_COUNT
+        if (shipShuffleBag.isEmpty()) {
+            shipShuffleBag.addAll((0 until StarshipMesh.SHIP_COUNT).filter { it != lastShuffledShip })
+            shipShuffleBag.shuffle()
+            if (shipShuffleBag.isNotEmpty() && shipShuffleBag.first() == lastShuffledShip) {
+                val swapIndex = if (shipShuffleBag.size > 1) 1 else 0
+                val first = shipShuffleBag[0]
+                shipShuffleBag[0] = shipShuffleBag[swapIndex]
+                shipShuffleBag[swapIndex] = first
+            }
+        }
+        val next = if (shipShuffleBag.isNotEmpty()) shipShuffleBag.removeAt(0)
+            else (starshipIndex + 1) % StarshipMesh.SHIP_COUNT
+        lastShuffledShip = next
         requestShipChange(next)
         return next
     }
