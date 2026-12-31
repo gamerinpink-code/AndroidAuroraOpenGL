@@ -139,7 +139,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
 
     fun getStarshipIndex(): Int = starshipIndex
     private var starshipProgram = 0
-    private var starshipIndex = StarshipMesh.SHIP_VOYAGER
+    @Volatile private var starshipIndex = StarshipMesh.SHIP_VOYAGER
     private val shipShuffleBag = mutableListOf<Int>()
     private var lastShuffledShip = StarshipMesh.SHIP_VOYAGER
     private var starshipDecalTex = 0
