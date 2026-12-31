@@ -798,7 +798,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         if (warpPhase <= 0.92f) {
             if (isDiscovery) {
                 val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f) (-warpPhase).coerceIn(0f, 1f) else 0f
-                val spinTurns = if (warpPhase > 0f) sporeAmount else if (warpPhase < 0f) (1f - sporeAmount) else 0f
+                val spinTurns = if (warpPhase != 0f) sporeAmount else 0f
                 val spinDegrees = spinTurns * 1080f
                 if (sporeAmount > 0.001f) {
                     GLES30.glEnable(GLES30.GL_BLEND)
