@@ -64,7 +64,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioEngine: AudioEngine
     private lateinit var glView: AuroraGLSurfaceView
     private lateinit var hudLabel: TextView
-    private lateinit var fleetIdentityLabel: TextView
+    private lateinit var fleetIdentityLabel: FleetIdentityHudView
     private lateinit var hudPopupRoot: FrameLayout
     private lateinit var hudPopupText: TextView
     private lateinit var hudPopup: PopupWindow
@@ -363,19 +363,11 @@ class MainActivity : AppCompatActivity() {
             addView(trackArtistView)
         }
 
-        fleetIdentityLabel = TextView(this).apply {
-            setTextColor(Color.rgb(104, 226, 255))
-            textSize = if (isTelevisionDevice()) 17f else 12.5f
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            letterSpacing = 0.12f
-            setLineSpacing(dp(2).toFloat(), 1.0f)
-            setShadowLayer(8f, 0f, 2f, Color.argb(220, 0, 0, 0))
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(92, 5, 14, 28))
-                cornerRadius = dp(5).toFloat()
-                setStroke(dp(1).coerceAtLeast(1), Color.argb(145, 65, 190, 225))
-            }
+        fleetIdentityLabel = FleetIdentityHudView(
+            this,
+            if (isTelevisionDevice()) dp(430) else dp(320),
+            if (isTelevisionDevice()) dp(154) else dp(126)
+        ).apply {
             visibility = View.GONE
             isClickable = true
             isFocusable = false
@@ -441,11 +433,11 @@ class MainActivity : AppCompatActivity() {
             addView(fleetIdentityLabel, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.START
+                Gravity.TOP or Gravity.START
             ).apply {
-                val hMargin = if (isTelevisionDevice()) dp(48) else dp(18)
-                val bMargin = if (isTelevisionDevice()) dp(38) else dp(20)
-                setMargins(hMargin, 0, hMargin, bMargin)
+                val hMargin = if (isTelevisionDevice()) dp(42) else dp(14)
+                val tMargin = if (isTelevisionDevice()) dp(42) else dp(14)
+                setMargins(hMargin, tMargin, hMargin, 0)
             })
             addView(hudLabel, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -1405,15 +1397,12 @@ class MainActivity : AppCompatActivity() {
             val spec = com.aom.auroravisualiser.gl.StarshipMesh.FLEET[
                 glView.renderer.getStarshipIndex().coerceIn(0, com.aom.auroravisualiser.gl.StarshipMesh.SHIP_COUNT - 1)
             ]
-            val blueprint = when (spec.id) {
-                0 -> "       __/====\\__\n  _____/___________\\_____"
-                1 -> "        ___|___\n  ======(_______)======"
-                2 -> "       ___________\n  =====(___________)====="
-                3 -> "     ___/=======\\___\n  ====/___________\\===="
-                else -> "        ___|___\n  ======(_______)======"
-            }
+            fleetIdentityLabel.setShipIdentity(
+                name = spec.name,
+                registry = spec.registry,
+                shipClass = spec.shipClass.uppercase(Locale.US)
+            )
             fleetIdentityLabel.alpha = 1f
-            fleetIdentityLabel.text = "STARFLEET  •  UNITED FEDERATION OF PLANETS\n${spec.name}\n${spec.registry}  |  ${spec.shipClass.uppercase(Locale.US)}\n$blueprint\nTAP HERE TO CHANGE SHIP"
         }
     }
 

@@ -224,6 +224,8 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
     private var phase = 0f
     private var trailSampleAccum = 0f
     private var smoothedTempoEnergy = 0.25f
+    private var tempoSpeed = 1f
+    private var globalFlowTime = 0f
 
     // Dynamic, high-speed flight state dedicated to Stardust Warp (Voyager helm + variable nacelles)
     private var shipPhase = 0f
@@ -389,13 +391,24 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         val mid = audioEngine.mid
         val high = audioEngine.high
         val beat = audioEngine.beat
-        val flowTime = audioEngine.flowTime
+        val flowTime = globalFlowTime
 
         val instantActivity = (bass * 0.45f + mid * 0.30f + high * 0.25f + beat * 0.55f).coerceIn(0f, 2.0f)
         val tempoLerp = if (instantActivity > smoothedTempoEnergy) dt * 2.8f else dt * 1.05f
         smoothedTempoEnergy += (instantActivity - smoothedTempoEnergy) * tempoLerp.coerceIn(0f, 1f)
 
-        phase += dt * (0.90f + smoothedTempoEnergy.coerceAtMost(1.45f) * 0.85f)
+        val targetTempoSpeed = if (audioEngine.tempoConfidence >= 0.25f) {
+            (0.72f + (audioEngine.tempoBpm - 60f) / 125f).coerceIn(0.72f, 1.78f)
+        } else {
+            1f
+        }
+        val tempoSpeedLerp = if (targetTempoSpeed > tempoSpeed) dt * 1.8f else dt * 0.85f
+        tempoSpeed += (targetTempoSpeed - tempoSpeed) * tempoSpeedLerp.coerceIn(0f, 1f)
+        val tempoDt = dt * tempoSpeed
+        globalFlowTime += tempoDt
+        if (globalFlowTime > 6283.1853f) globalFlowTime -= 6283.1853f
+
+        phase += tempoDt * (0.90f + smoothedTempoEnergy.coerceAtMost(1.45f) * 0.85f)
         if (phase > 6283.185f) {
             phase -= 6283.185f
         }
@@ -407,12 +420,12 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         shipHigh += (high - shipHigh) * if (high > shipHigh) (dt * 7.0f).coerceIn(0f, 1f) else (dt * 2.8f).coerceIn(0f, 1f)
         shipBeat += (beat - shipBeat) * if (beat > shipBeat) (dt * 8.0f).coerceIn(0f, 1f) else (dt * 1.65f).coerceIn(0f, 1f)
 
-        shipPhase += dt * (0.85f + (shipBass * 0.42f + shipMid * 0.24f + shipBeat * 0.30f).coerceAtMost(0.75f))
+        shipPhase += tempoDt * (0.85f + (shipBass * 0.42f + shipMid * 0.24f + shipBeat * 0.30f).coerceAtMost(0.75f))
         if (shipPhase > 6283.185f) {
             shipPhase -= 6283.185f
         }
         // ~3x faster exhilarating warp speed at cruise, surging hard on bass & beat drops!
-        val flowStep = dt * (1.08f + (shipBass * 1.12f + shipBeat * 1.18f + shipMid * 0.48f + shipHigh * 0.16f).coerceAtMost(2.10f))
+        val flowStep = tempoDt * (1.08f + (shipBass * 1.12f + shipBeat * 1.18f + shipMid * 0.48f + shipHigh * 0.16f).coerceAtMost(2.10f))
         shipFlowTime += flowStep
         if (pendingShipIndex != null || warpPhase != 0f) {
             val dtWarp = dt.coerceIn(0f, 0.05f)
@@ -455,7 +468,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             neonCityRenderer.draw(
                 viewW = width.toInt().coerceAtLeast(1),
                 viewH = height.toInt().coerceAtLeast(1),
-                dt = dt,
+                dt = tempoDt,
                 timeSec = flowTime,
                 bass = bass,
                 mid = mid,
@@ -752,13 +765,13 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
 
         // 2. Preset-specific native 3D / particle foreground passes
         if (presetIdx == FIREFLY_PRESET_INDEX && fireflyParticleProgram != 0 && fireflyVboId != 0) {
-            renderFireflyParticles(dt, bass, mid, high, beat, palette)
+            renderFireflyParticles(tempoDt, bass, mid, high, beat, palette)
         } else if (isStardust && starshipProgram != 0 && warpTrailProgram != 0 && beaconProgram != 0) {
             renderStardustShip(
                 camPosX, camPosY, camPosZ,
                 rightX, rightY, rightZ,
                 upX, upY, upZ,
-                shipPhase, shipFlowTime, shipBass, shipMid, shipHigh, shipBeat, palette
+                shipPhase, shipFlowTime, shipBass, shipMid, shipHigh, shipBeat, palette, tempoDt
             )
         }
     }

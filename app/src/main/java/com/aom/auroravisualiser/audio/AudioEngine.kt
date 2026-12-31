@@ -60,6 +60,17 @@ class AudioEngine {
     var smoothedBassEnv: Float = 0f
         private set
 
+    // Estimated musical tempo from repeated spectral transients (not raw loudness).
+    var tempoBpm: Float = 110f
+        private set
+    var tempoConfidence: Float = 0f
+        private set
+    private var previousTempoBeatHigh = false
+    private var lastTempoPulseMs = 0L
+    private val tempoIntervalsMs = LongArray(6)
+    private var tempoIntervalCount = 0
+    private var tempoIntervalCursor = 0
+
     private var prevEnergy: Float = 0f
     private var onNoAudioChanged: ((Boolean) -> Unit)? = null
 
@@ -233,6 +244,33 @@ class AudioEngine {
         val transient = (delta - 0.010f).coerceAtLeast(0f) * 8.0f
         beat = if (transient > beat) follow(beat, transient.coerceAtMost(1.25f), 0.78f, 0.22f)
                else follow(beat, 0f, 0.0f, 0.075f)
+
+        // Track pulse spacing over several beats so animation speed follows actual tempo
+        // changes rather than merely getting faster whenever the music gets louder.
+        val tempoPulseHigh = beat >= 0.42f
+        val pulseNowMs = SystemClock.elapsedRealtime()
+        if (tempoPulseHigh && !previousTempoBeatHigh) {
+            if (lastTempoPulseMs > 0L) {
+                val interval = pulseNowMs - lastTempoPulseMs
+                if (interval in 300L..1500L) {
+                    tempoIntervalsMs[tempoIntervalCursor] = interval
+                    tempoIntervalCursor = (tempoIntervalCursor + 1) % tempoIntervalsMs.size
+                    tempoIntervalCount = (tempoIntervalCount + 1).coerceAtMost(tempoIntervalsMs.size)
+                    var total = 0L
+                    for (i in 0 until tempoIntervalCount) total += tempoIntervalsMs[i]
+                    val averageMs = total.toFloat() / tempoIntervalCount
+                    val measuredBpm = (60_000f / averageMs).coerceIn(40f, 200f)
+                    tempoBpm += (measuredBpm - tempoBpm) * 0.22f
+                    tempoConfidence = (tempoIntervalCount / 4f).coerceIn(0f, 1f)
+                }
+            }
+            lastTempoPulseMs = pulseNowMs
+        }
+        previousTempoBeatHigh = tempoPulseHigh
+        if (lastTempoPulseMs > 0L && pulseNowMs - lastTempoPulseMs > 2800L) {
+            tempoConfidence = (tempoConfidence - 0.012f).coerceAtLeast(0f)
+            if (tempoConfidence == 0f) lastTempoPulseMs = 0L
+        }
 
         if (energy > 0.025f) {
             lastActiveAudioMs = SystemClock.elapsedRealtime()
