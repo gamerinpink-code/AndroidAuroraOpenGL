@@ -61,11 +61,11 @@ class FleetIdentityHudView(
 
         drawShipSideProfile(canvas)
 
-        canvas.drawLine(38f, 126f, 360f, 126f, dimCyan)
+        canvas.drawLine(38f, 133f, 360f, 133f, dimCyan)
         canvas.drawLine(38f, 123f, 38f, 129f, orangeLine)
         canvas.drawLine(360f, 123f, 360f, 129f, orangeLine)
-        canvas.drawText("ORTHOGRAPHIC SIDE ELEVATION  /  FLEET DATABASE", 39f, 140f, tinyText)
-        canvas.drawText("TAP TO CYCLE VESSEL", 264f, 140f, tinyText)
+        canvas.drawText("ORTHOGRAPHIC SIDE ELEVATION  /  FLEET DATABASE", 39f, 145f, tinyText)
+        canvas.drawText("TAP TO CYCLE VESSEL", 264f, 145f, tinyText)
         canvas.restoreToCount(save)
     }
 
@@ -79,8 +79,8 @@ class FleetIdentityHudView(
             else -> drawIntrepidProfile(canvas)
         }
         // Registration baseline and scale ticks.
-        canvas.drawLine(38f, 121f, 360f, 121f, dimCyan)
-        for (x in 38..360 step 16) canvas.drawLine(x.toFloat(), 119f, x.toFloat(), 123f, dimCyan)
+        canvas.drawLine(38f, 130f, 360f, 130f, dimCyan)
+        for (x in 38..360 step 16) canvas.drawLine(x.toFloat(), 128f, x.toFloat(), 132f, dimCyan)
     }
 
     private fun drawIntrepidProfile(canvas: Canvas) {
