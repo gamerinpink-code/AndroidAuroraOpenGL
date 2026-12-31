@@ -519,6 +519,88 @@ object Presets {
             return core + halo;
         }
 
+        float nebulaNoise(vec3 p) {
+            vec3 i = floor(p);
+            vec3 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash21(i.xy + i.z * 17.0);
+            float b = hash21(i.xy + vec2(1.0, 0.0) + i.z * 17.0);
+            float c = hash21(i.xy + vec2(0.0, 1.0) + i.z * 17.0);
+            float d = hash21(i.xy + vec2(1.0) + i.z * 17.0);
+            float e = hash21(i.xy + 31.0 + (i.z + 1.0) * 17.0);
+            float f0 = hash21(i.xy + vec2(1.0, 0.0) + 31.0 + (i.z + 1.0) * 17.0);
+            float g = hash21(i.xy + vec2(0.0, 1.0) + 31.0 + (i.z + 1.0) * 17.0);
+            float h = hash21(i.xy + vec2(1.0) + 31.0 + (i.z + 1.0) * 17.0);
+            return mix(mix(mix(a,b,f.x),mix(c,d,f.x),f.y),
+                       mix(mix(e,f0,f.x),mix(g,h,f.x),f.y),f.z);
+        }
+
+        vec3 planetSurface(vec3 rd, vec3 centre, float radius, vec3 landA, vec3 landB, float phase) {
+            float facing = dot(rd, centre);
+            float angular = acos(clamp(facing, -1.0, 1.0));
+            float edge = radius * 0.985;
+            if (angular > radius * 1.18) return vec3(0.0);
+            vec3 tangent = normalize(cross(centre, vec3(0.0, 1.0, 0.013)));
+            if (length(tangent) < 0.01) tangent = normalize(cross(centre, vec3(1.0, 0.0, 0.0)));
+            vec3 bitangent = normalize(cross(centre, tangent));
+            float denom = max(facing, 0.001);
+            vec2 local = vec2(dot(rd, tangent), dot(rd, bitangent)) / denom;
+            vec2 p = local / max(tan(radius), 0.001);
+            float r = length(p);
+            if (r > 1.0) {
+                float atmosphere = exp(-pow((angular / radius - 1.0) * 8.0, 2.0));
+                return mix(landA, vec3(0.22, 0.62, 1.0), 0.55) * atmosphere * 0.20;
+            }
+            float z = sqrt(max(1.0 - dot(p,p), 0.0));
+            vec3 normal = normalize(tangent * p.x + bitangent * p.y + centre * z);
+            vec3 lightDir = normalize(vec3(-0.52, 0.42, 0.74));
+            float diffuse = max(dot(normal, lightDir), 0.0);
+            float terminator = smoothstep(-0.22, 0.32, dot(normal, lightDir));
+            float bands = sin((p.y * 17.0 + sin(p.x * 8.0 + phase) * 0.18) + phase * 0.10);
+            float clouds = nebulaNoise(vec3(p * 5.0, phase * 0.025));
+            vec3 surface = mix(landA, landB, smoothstep(-0.35, 0.55, bands * 0.45 + clouds * 0.65));
+            surface *= 0.20 + diffuse * 0.95;
+            surface += vec3(0.18, 0.52, 0.95) * pow(1.0 - z, 3.0) * 0.34;
+            float nightLights = pow(max(clouds * (1.0 - terminator), 0.0), 5.0);
+            surface += vec3(0.16, 0.68, 1.0) * nightLights * 0.45;
+            float atmosphere = pow(max(1.0 - z, 0.0), 2.0);
+            surface += vec3(0.12, 0.48, 1.0) * atmosphere * 0.32;
+            return surface;
+        }
+
+        vec3 distantStation(vec3 rd, vec3 centre, float scale, float phase) {
+            float facing = dot(rd, centre);
+            if (facing < 0.0) return vec3(0.0);
+            vec3 right = normalize(cross(centre, vec3(0.0, 1.0, 0.01)));
+            vec3 up = normalize(cross(right, centre));
+            vec2 p = vec2(dot(rd, right), dot(rd, up)) / max(facing, 0.001) / scale;
+            float r = length(p);
+            float ring = 1.0 - smoothstep(0.012, 0.026, abs(r - 0.78));
+            float innerRing = 1.0 - smoothstep(0.012, 0.025, abs(r - 0.48));
+            float hub = 1.0 - smoothstep(0.10, 0.15, length(p));
+            float spoke = 0.0;
+            for (int k = 0; k < 4; k++) {
+                float a = float(k) * 1.5707963 + 0.18;
+                vec2 axis = vec2(cos(a), sin(a));
+                float along = dot(p, axis);
+                float across = abs(dot(p, vec2(-axis.y, axis.x)));
+                spoke += (1.0 - smoothstep(0.012, 0.025, across))
+                    * smoothstep(0.12, 0.22, along) * (1.0 - smoothstep(0.68, 0.78, along));
+            }
+            float dockingArms = 0.0;
+            for (int k = 0; k < 4; k++) {
+                float a = float(k) * 1.5707963 + phase * 0.006;
+                vec2 axis = vec2(cos(a), sin(a));
+                vec2 armP = p - axis * 0.90;
+                dockingArms += (1.0 - smoothstep(0.018, 0.035, abs(dot(armP, vec2(-axis.y, axis.x)))))
+                    * (1.0 - smoothstep(0.20, 0.36, abs(dot(armP, axis))));
+            }
+            float lights = pow(max(sin(atan(p.y,p.x) * 12.0 + phase * 0.7), 0.0), 12.0);
+            vec3 stationCol = vec3(0.20, 0.62, 0.95) * (ring * 0.72 + innerRing * 0.44 + spoke * 0.24 + dockingArms * 0.32 + hub * 0.72);
+            stationCol += vec3(0.32, 0.92, 1.0) * lights * (ring + innerRing) * 0.65;
+            return stationCol * (1.0 - smoothstep(1.10, 1.30, r));
+        }
+
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
             vec3 rd = normalize(uCamRight * uv.x + uCamUp * uv.y + uCamFwd * uFovScale);
@@ -554,6 +636,24 @@ object Presets {
 
             vec2 radialDir = (rad > 0.0001) ? (tunnelPlane / rad) : vec2(0.0, 1.0);
             vec2 tangDir = vec2(-radialDir.y, radialDir.x);
+
+            // Distant worlds and a quiet Federation deep-space outpost sit beyond the warp stream.
+            // They are projected in camera space, so they remain massive and stable during warp.
+            vec3 planetA = normalize(uCamFwd + uCamRight * 0.78 + uCamUp * 0.34);
+            vec3 planetB = normalize(uCamFwd - uCamRight * 0.82 - uCamUp * 0.30);
+            vec3 stationDir = normalize(uCamFwd + uCamRight * 1.48 + uCamUp * 0.82);
+            col += planetSurface(rd, planetA, 0.115, vec3(0.035,0.16,0.27), vec3(0.12,0.48,0.62), uPhase) * 0.82;
+            col += planetSurface(rd, planetB, 0.066, vec3(0.20,0.095,0.045), vec3(0.62,0.31,0.12), uPhase * 0.72) * 0.72;
+            col += distantStation(rd, stationDir, 0.028, uPhase) * 0.88;
+
+            // Layered blue-violet nebula wisps, deliberately kept behind the flight corridor.
+            vec3 nebulaCoord = rd * 5.8 + vec3(0.0, uPhase * 0.008, 0.0);
+            float nebulaA = nebulaNoise(nebulaCoord * 1.35);
+            float nebulaB = nebulaNoise(nebulaCoord * 2.65 + 8.4);
+            float nebulaCloud = smoothstep(0.48, 0.82, nebulaA * 0.68 + nebulaB * 0.32);
+            float nebulaMask = (1.0 - smoothstep(0.18, 0.78, rad)) * (0.35 + nebulaCloud * 0.65);
+            vec3 nebulaTint = mix(vec3(0.055,0.12,0.38), vec3(0.24,0.075,0.42), nebulaCloud);
+            col += nebulaTint * nebulaMask * (0.055 + bassC * 0.018 + beatC * 0.012);
 
             // Fine distant pinpricks remain visible between the larger warp streaks.
             vec2 dustSpace = tunnelPlane * 62.0 + vec2(7.1, uStarFlowPhase * 3.0);
