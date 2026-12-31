@@ -556,9 +556,16 @@ object Presets {
             vec3 lightDir = normalize(vec3(-0.52, 0.42, 0.74));
             float diffuse = max(dot(normal, lightDir), 0.0);
             float terminator = smoothstep(-0.22, 0.32, dot(normal, lightDir));
-            float bands = sin((p.y * 17.0 + sin(p.x * 8.0 + phase) * 0.18) + phase * 0.10);
-            float clouds = nebulaNoise(vec3(p * 5.0, phase * 0.025));
-            vec3 surface = mix(landA, landB, smoothstep(-0.35, 0.55, bands * 0.45 + clouds * 0.65));
+            // The world surfaces are fixed in space. Audio and warp phase must not
+            // scroll their continents or clouds, otherwise they appear to escort the ship.
+            vec2 terrain = p * 3.2;
+            float broad = nebulaNoise(vec3(terrain, 2.7));
+            float detail = nebulaNoise(vec3(terrain * 2.8 + 11.3, 7.1));
+            float ridges = nebulaNoise(vec3(terrain * 5.4 - 4.8, 13.2));
+            float continents = smoothstep(0.43, 0.66, broad * 0.68 + detail * 0.32);
+            float cloudField = smoothstep(0.56, 0.78, detail * 0.58 + ridges * 0.42);
+            vec3 surface = mix(landA * 0.72, landB * 1.18, continents);
+            surface = mix(surface, vec3(0.48, 0.68, 0.76), cloudField * 0.24);
             surface *= 0.20 + diffuse * 0.95;
             surface += vec3(0.18, 0.52, 0.95) * pow(1.0 - z, 3.0) * 0.34;
             float nightLights = pow(max(clouds * (1.0 - terminator), 0.0), 5.0);
@@ -641,21 +648,25 @@ object Presets {
             // They are projected in camera space, so they remain massive and stable during warp.
             // Keep all landmarks comfortably inside the visible camera frustum on portrait
             // and landscape displays. The previous offsets pushed the station off-screen.
-            vec3 planetA = normalize(uCamFwd + uCamRight * 0.28 + uCamUp * 0.13);
-            vec3 planetB = normalize(uCamFwd - uCamRight * 0.43 - uCamUp * 0.18);
-            vec3 stationDir = normalize(uCamFwd + uCamRight * 0.48 + uCamUp * 0.25);
-            col += planetSurface(rd, planetA, 0.105, vec3(0.035,0.16,0.27), vec3(0.12,0.48,0.62), uPhase) * 0.82;
-            col += planetSurface(rd, planetB, 0.070, vec3(0.20,0.095,0.045), vec3(0.62,0.31,0.12), uPhase * 0.72) * 0.72;
-            col += distantStation(rd, stationDir, 0.060, uPhase) * 0.88;
+            // Fixed camera-space landmarks: their directions never inherit warp flow.
+            // Keep their positions and surface maps independent of audio phase.
+            vec3 planetA = normalize(uCamFwd + uCamRight * 0.34 + uCamUp * 0.16);
+            vec3 planetB = normalize(uCamFwd - uCamRight * 0.52 - uCamUp * 0.22);
+            vec3 stationDir = normalize(uCamFwd + uCamRight * 0.58 + uCamUp * 0.30);
+            col += planetSurface(rd, planetA, 0.108, vec3(0.025,0.12,0.22), vec3(0.16,0.50,0.54), 0.0) * 0.88;
+            col += planetSurface(rd, planetB, 0.073, vec3(0.19,0.075,0.028), vec3(0.68,0.34,0.12), 0.0) * 0.78;
+            col += distantStation(rd, stationDir, 0.047, uPhase) * 0.92;
 
-            // Layered blue-violet nebula wisps, deliberately kept behind the flight corridor.
-            vec3 nebulaCoord = rd * 5.8 + vec3(0.0, uPhase * 0.008, 0.0);
-            float nebulaA = nebulaNoise(nebulaCoord * 1.35);
-            float nebulaB = nebulaNoise(nebulaCoord * 2.65 + 8.4);
-            float nebulaCloud = smoothstep(0.48, 0.82, nebulaA * 0.68 + nebulaB * 0.32);
-            float nebulaMask = (1.0 - smoothstep(0.18, 0.78, rad)) * (0.35 + nebulaCloud * 0.65);
-            vec3 nebulaTint = mix(vec3(0.055,0.12,0.38), vec3(0.24,0.075,0.42), nebulaCloud);
-            col += nebulaTint * nebulaMask * (0.055 + bassC * 0.018 + beatC * 0.012);
+            // Broad, layered nebula clouds. The central flight lane stays readable.
+            vec3 nebulaCoord = rd * 4.2;
+            float nebulaA = nebulaNoise(nebulaCoord * 1.15 + vec3(2.1, 0.0, 4.7));
+            float nebulaB = nebulaNoise(nebulaCoord * 2.25 + vec3(7.4, 3.2, 1.8));
+            float nebulaC = nebulaNoise(nebulaCoord * 4.1 + vec3(1.3, 8.1, 5.2));
+            float nebulaShape = nebulaA * 0.56 + nebulaB * 0.29 + nebulaC * 0.15;
+            float nebulaCloud = smoothstep(0.43, 0.70, nebulaShape);
+            float nebulaMask = (1.0 - smoothstep(0.13, 0.62, rad)) * nebulaCloud;
+            vec3 nebulaTint = mix(vec3(0.045,0.13,0.42), vec3(0.30,0.055,0.48), smoothstep(0.48,0.76,nebulaB));
+            col += nebulaTint * nebulaMask * (0.15 + bassC * 0.035 + beatC * 0.025);
 
             // Fine distant pinpricks remain visible between the larger warp streaks.
             vec2 dustSpace = tunnelPlane * 62.0 + vec2(7.1, uStarFlowPhase * 3.0);
