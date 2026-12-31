@@ -217,15 +217,26 @@ class AudioEngine {
         val rawMid = bandEnergy(bins / 8, bins / 2)
         val rawHigh = bandEnergy(bins / 2, bins - 1)
 
-        bass = bass * 0.72f + rawBass * 0.28f
-        mid = mid * 0.75f + rawMid * 0.25f
-        high = high * 0.78f + rawHigh * 0.22f
-        smoothedBassEnv = smoothedBassEnv * 0.90f + bass * 0.10f
+        // Fast attack and musical release: transients feel immediate without jittering
+        // every preset continuously. Each band keeps its own envelope and character.
+        fun follow(current: Float, target: Float, attack: Float, release: Float): Float {
+            val coefficient = if (target > current) attack else release
+            return current + (target - current) * coefficient
+        }
+        bass = follow(bass, rawBass, 0.48f, 0.14f)
+        mid = follow(mid, rawMid, 0.34f, 0.12f)
+        high = follow(high, rawHigh, 0.42f, 0.18f)
+        smoothedBassEnv = follow(smoothedBassEnv, bass, 0.16f, 0.055f)
 
-        val energy = bass * 0.65f + mid * 0.25f + high * 0.10f
+        val energy = bass * 0.58f + mid * 0.27f + high * 0.15f
         val delta = energy - prevEnergy
         prevEnergy = energy
-        beat = if (delta > 0.055f) min(1f, beat * 0.6f + delta * 4.5f) else max(0f, beat * 0.88f)
+        val transient = (delta - 0.018f).coerceAtLeast(0f) * 5.8f
+        beat = if (transient > beat) {
+            follow(beat, transient.coerceAtMost(1f), 0.62f, 0.18f)
+        } else {
+            follow(beat, 0f, 0.0f, 0.105f)
+        }
 
         if (energy > 0.025f) {
             lastActiveAudioMs = SystemClock.elapsedRealtime()

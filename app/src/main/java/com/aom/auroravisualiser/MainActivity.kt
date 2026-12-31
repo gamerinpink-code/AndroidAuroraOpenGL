@@ -129,8 +129,8 @@ class MainActivity : AppCompatActivity() {
     private val splashDurationMs = 2650L
     private val splashPostPermHoldMs = 1250L
     private val splashFadeMs = 650L
-    private val postSplashHudHoldMs = 7000L
-    private val hudHoldMs = 4500L
+    private val postSplashHudHoldMs = 5000L
+    private val hudHoldMs = 5000L
     private val hudFadeMs = 600L
     private val controlPanelAutoHideMs = 8000L
 
@@ -164,6 +164,15 @@ class MainActivity : AppCompatActivity() {
 
     private val hudHideRunnable = Runnable {
         val token = hudAnimToken
+        if (::fleetIdentityLabel.isInitialized && fleetIdentityLabel.visibility == View.VISIBLE) {
+            fleetIdentityLabel.animate().cancel()
+            fleetIdentityLabel.animate().alpha(0f).setDuration(hudFadeMs).withEndAction {
+                if (hudAnimToken == token) {
+                    fleetIdentityLabel.alpha = 0f
+                    fleetIdentityLabel.visibility = View.GONE
+                }
+            }.start()
+        }
         if (!usingPopupFallback && ::hudPopup.isInitialized && hudPopup.isShowing) {
             hudPopupText.animate().cancel()
             hudPopupText.animate()
@@ -1394,13 +1403,15 @@ class MainActivity : AppCompatActivity() {
             val spec = com.aom.auroravisualiser.gl.StarshipMesh.FLEET[
                 glView.renderer.getStarshipIndex().coerceIn(0, com.aom.auroravisualiser.gl.StarshipMesh.SHIP_COUNT - 1)
             ]
+            // Compact side-elevation silhouettes, kept in a monospaced blueprint band.
             val blueprint = when (spec.id) {
-                0 -> "  ───────╱▔▔▔▔▔╲────────\n  ══════╱  VOYAGER  ╲══════"
-                1 -> "  ───────╱▔▔▔▔▔▔╲───────\n  ══════╱  NCC-1701  ╲════"
-                2 -> "  ──────╱▔▔▔▔▔▔▔▔╲──────\n  ═════╱ ENTERPRISE-D ╲═══"
-                3 -> "  ──────╱▔▔▔▔▔▔▔╲───────\n  ═════╱  DISCOVERY  ╲════"
-                else -> "  ───────╱▔▔▔▔▔╲────────\n  ══════╱   NX-01   ╲═════"
+                0 -> "      __/====\\\\__\\n  ___/___________\\\\___"
+                1 -> "       ___|___\\n  =====(_______)====="
+                2 -> "      _________\\n  ====(_________)===="
+                3 -> "   ___/=======\\\\___\\n  ==\\\\___________/=="
+                else -> "      ___|___\\n  =====(_______)====="
             }
+            fleetIdentityLabel.alpha = 1f
             fleetIdentityLabel.text = "STARFLEET  •  UNITED FEDERATION OF PLANETS\n${spec.name}\n${spec.registry}  |  ${spec.shipClass.uppercase(Locale.US)}\n$blueprint\nTAP HERE TO CHANGE SHIP"
         }
     }
