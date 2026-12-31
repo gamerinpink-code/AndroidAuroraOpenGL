@@ -136,8 +136,11 @@ in vec3 vNormal; in vec3 vWorld; in vec2 vUv; out vec4 fragColor;
 uniform vec3 uCam; uniform vec4 uColor; uniform vec3 uEmissive; uniform int uTextured; uniform sampler2D uAtlas; uniform float uTime;
 void main(){ vec3 albedo=uColor.rgb; if(uTextured==1) albedo*=texture(uAtlas,vUv).rgb;
 vec3 n=normalize(vNormal); vec3 l=normalize(vec3(-0.4,0.75,0.55)); vec3 v=normalize(uCam-vWorld);
-float diffuse=0.28+0.72*max(dot(n,l),0.0); float spec=pow(max(dot(reflect(-l,n),v),0.0),28.0)*0.22;
-vec3 glow=uEmissive*(0.9+0.12*sin(uTime*2.0)); vec3 c=albedo*diffuse+spec+glow;
+float diffuse=0.22+0.62*max(dot(n,l),0.0); float spec=pow(max(dot(reflect(-l,n),v),0.0),36.0)*0.12;
+float pulse=0.82+0.18*sin(uTime*2.0); vec3 glow=uEmissive*(0.20*pulse);
+vec3 c=albedo*diffuse+vec3(spec)+glow;
+// Soft highlight roll-off prevents bright hull materials from clipping to white.
+c=c/(vec3(1.0)+c*0.28);
 fragColor=vec4(c, uColor.a); }
 """
     }
