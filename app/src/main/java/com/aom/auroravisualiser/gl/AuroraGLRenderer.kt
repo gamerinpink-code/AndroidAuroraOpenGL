@@ -810,7 +810,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
 
         if (warpPhase <= 0.92f || isDiscovery) {
             if (isDiscovery) {
-                val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f) (-warpPhase).coerceIn(0f, 1f) else 0f
+                val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f) (1f + warpPhase).coerceIn(0f, 1f) else 0f
                 val easedSpin = sporeAmount * sporeAmount * (3f - 2f * sporeAmount)
                 val spinDegrees = easedSpin * 720f
                 if (sporeAmount > 0.001f) {
