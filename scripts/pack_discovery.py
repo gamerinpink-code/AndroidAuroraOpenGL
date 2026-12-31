@@ -42,10 +42,11 @@ for node in scene.graph.nodes_geometry:
     emissive=getattr(mat,'emissiveFactor',[0,0,0])
     emissive=[0,0,0] if emissive is None else list(emissive)
     ring_name = f'{node} {geometry_name}'.lower().replace('-', '_').replace(' ', '_')
-    inner_ring = 'saucer_ring_inner' in ring_name
+    spore_channels = 'spore_ring_channels' in ring_name
+    inner_ring = 'saucer_ring_inner' in ring_name or spore_channels
     outer_ring = 'saucer_ring_outer' in ring_name
     ring = inner_ring or outer_ring
-    pivot=list(transform[:3,3]) if ring else [0,0,0]
+    pivot=([0.0,14.0,217.25] if spore_channels else list(transform[:3,3])) if ring else [0,0,0]
     for p,n,t in zip(pos,normals,uv): vertices.append((*map(float,p),*map(float,n),float(t[0]),float(t[1])))
     face=mesh.faces.astype('uint32').reshape(-1)
     indices.extend((face+vertex_base).tolist())

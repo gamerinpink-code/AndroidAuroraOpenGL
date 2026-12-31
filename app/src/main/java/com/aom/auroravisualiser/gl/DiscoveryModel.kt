@@ -156,7 +156,11 @@ class DiscoveryModel(private val context: Context) {
                 Matrix.rotateM(modelScratch,0,shipSpinDegrees,0f,0f,1f)
             }
             if (part.ring) {
-                val angle = flowTime * if (isInnerRing) 19f else -11f
+                val angle = flowTime * when {
+                    part.name.contains("Spore_Ring_Channels",ignoreCase=true) -> 31f
+                    isInnerRing -> 19f
+                    else -> -11f
+                }
                 Matrix.translateM(modelScratch,0,part.pivot[0],part.pivot[1],part.pivot[2])
                 Matrix.rotateM(modelScratch,0,angle,0f,1f,0f)
                 Matrix.translateM(modelScratch,0,-part.pivot[0],-part.pivot[1],-part.pivot[2])
