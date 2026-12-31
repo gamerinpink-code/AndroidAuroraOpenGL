@@ -223,20 +223,16 @@ class AudioEngine {
             val coefficient = if (target > current) attack else release
             return current + (target - current) * coefficient
         }
-        bass = follow(bass, rawBass, 0.48f, 0.14f)
-        mid = follow(mid, rawMid, 0.34f, 0.12f)
-        high = follow(high, rawHigh, 0.42f, 0.18f)
-        smoothedBassEnv = follow(smoothedBassEnv, bass, 0.16f, 0.055f)
-
-        val energy = bass * 0.58f + mid * 0.27f + high * 0.15f
+        bass = follow(bass, rawBass * 1.18f, 0.62f, 0.105f).coerceAtMost(1.6f)
+        mid = follow(mid, rawMid * 1.12f, 0.46f, 0.095f).coerceAtMost(1.55f)
+        high = follow(high, rawHigh * 1.24f, 0.56f, 0.16f).coerceAtMost(1.65f)
+        smoothedBassEnv = follow(smoothedBassEnv, bass, 0.22f, 0.045f)
+        val energy = bass * 0.52f + mid * 0.30f + high * 0.18f
         val delta = energy - prevEnergy
         prevEnergy = energy
-        val transient = (delta - 0.018f).coerceAtLeast(0f) * 5.8f
-        beat = if (transient > beat) {
-            follow(beat, transient.coerceAtMost(1f), 0.62f, 0.18f)
-        } else {
-            follow(beat, 0f, 0.0f, 0.105f)
-        }
+        val transient = (delta - 0.010f).coerceAtLeast(0f) * 8.0f
+        beat = if (transient > beat) follow(beat, transient.coerceAtMost(1.25f), 0.78f, 0.22f)
+               else follow(beat, 0f, 0.0f, 0.075f)
 
         if (energy > 0.025f) {
             lastActiveAudioMs = SystemClock.elapsedRealtime()

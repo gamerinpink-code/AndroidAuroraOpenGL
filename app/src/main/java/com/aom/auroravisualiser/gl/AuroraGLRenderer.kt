@@ -400,19 +400,19 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             phase -= 6283.185f
         }
 
-        val shipAttack = (dt * 3.2f).coerceIn(0f, 1f)
-        val shipDecay = (dt * 1.6f).coerceIn(0f, 1f)
+        val shipAttack = (dt * 8.5f).coerceIn(0f, 1f)
+        val shipDecay = (dt * 2.2f).coerceIn(0f, 1f)
         shipBass += (bass - shipBass) * if (bass > shipBass) shipAttack else shipDecay
-        shipMid += (mid - shipMid) * if (mid > shipMid) shipAttack else shipDecay
-        shipHigh += (high - shipHigh) * if (high > shipHigh) shipAttack else shipDecay
-        shipBeat += (beat - shipBeat) * if (beat > shipBeat) (dt * 4.5f).coerceIn(0f, 1f) else (dt * 2.1f).coerceIn(0f, 1f)
+        shipMid += (mid - shipMid) * if (mid > shipMid) (dt * 5.2f).coerceIn(0f, 1f) else (dt * 1.9f).coerceIn(0f, 1f)
+        shipHigh += (high - shipHigh) * if (high > shipHigh) (dt * 7.0f).coerceIn(0f, 1f) else (dt * 2.8f).coerceIn(0f, 1f)
+        shipBeat += (beat - shipBeat) * if (beat > shipBeat) (dt * 8.0f).coerceIn(0f, 1f) else (dt * 1.65f).coerceIn(0f, 1f)
 
         shipPhase += dt * (0.85f + (shipBass * 0.42f + shipMid * 0.24f + shipBeat * 0.30f).coerceAtMost(0.75f))
         if (shipPhase > 6283.185f) {
             shipPhase -= 6283.185f
         }
         // ~3x faster exhilarating warp speed at cruise, surging hard on bass & beat drops!
-        val flowStep = dt * (0.98f + (shipBass * 0.88f + shipBeat * 0.92f + shipMid * 0.35f).coerceAtMost(1.58f))
+        val flowStep = dt * (1.08f + (shipBass * 1.12f + shipBeat * 1.18f + shipMid * 0.48f + shipHigh * 0.16f).coerceAtMost(2.10f))
         shipFlowTime += flowStep
         if (pendingShipIndex != null || warpPhase != 0f) {
             val dtWarp = dt.coerceIn(0f, 0.05f)
@@ -446,7 +446,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             starFlowPhase -= floor(starFlowPhase)
         }
         // Variable-geometry pylons smoothly sweep higher (~24 deg cruise -> ~39 deg full warp boost!)
-        val targetNacAngle = (0.42f + shipBass * 0.14f + shipBeat * 0.14f + shipMid * 0.05f).coerceIn(0.40f, 0.68f)
+        val targetNacAngle = (0.42f + shipBass * 0.19f + shipBeat * 0.20f + shipMid * 0.07f).coerceIn(0.40f, 0.78f)
         nacelleAngleRad += (targetNacAngle - nacelleAngleRad) * (dt * 3.2f).coerceIn(0f, 1f)
 
         val presetIdx = activePresetIndex.coerceIn(0, programs.lastIndex)

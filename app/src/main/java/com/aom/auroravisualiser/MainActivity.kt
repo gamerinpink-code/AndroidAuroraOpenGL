@@ -1399,17 +1399,18 @@ class MainActivity : AppCompatActivity() {
         if (!::fleetIdentityLabel.isInitialized) return
         val visible = splashDone && isStardustWarpActive()
         fleetIdentityLabel.visibility = if (visible) View.VISIBLE else View.GONE
+        fleetIdentityLabel.animate().cancel()
+        fleetIdentityLabel.alpha = if (visible) 1f else 0f
         if (visible) {
             val spec = com.aom.auroravisualiser.gl.StarshipMesh.FLEET[
                 glView.renderer.getStarshipIndex().coerceIn(0, com.aom.auroravisualiser.gl.StarshipMesh.SHIP_COUNT - 1)
             ]
-            // Compact side-elevation silhouettes, kept in a monospaced blueprint band.
             val blueprint = when (spec.id) {
-                0 -> "      __/====\\\\__\\n  ___/___________\\\\___"
-                1 -> "       ___|___\\n  =====(_______)====="
-                2 -> "      _________\\n  ====(_________)===="
-                3 -> "   ___/=======\\\\___\\n  ==\\\\___________/=="
-                else -> "      ___|___\\n  =====(_______)====="
+                0 -> "       __/====\\__\n  _____/___________\\_____"
+                1 -> "        ___|___\n  ======(_______)======"
+                2 -> "       ___________\n  =====(___________)====="
+                3 -> "     ___/=======\\___\n  ====/___________\\===="
+                else -> "        ___|___\n  ======(_______)======"
             }
             fleetIdentityLabel.alpha = 1f
             fleetIdentityLabel.text = "STARFLEET  •  UNITED FEDERATION OF PLANETS\n${spec.name}\n${spec.registry}  |  ${spec.shipClass.uppercase(Locale.US)}\n$blueprint\nTAP HERE TO CHANGE SHIP"
@@ -1427,6 +1428,7 @@ class MainActivity : AppCompatActivity() {
                 val currentShip = glView.renderer.getStarshipIndex()
                 if (currentShip != previousShip || android.os.SystemClock.uptimeMillis() - startedAt > 4500L) {
                     updateFleetIdentity()
+                    showHudOverlay(holdMs = hudHoldMs, isPostSplash = false)
                 } else {
                     mainHandler.postDelayed(this, 40L)
                 }
