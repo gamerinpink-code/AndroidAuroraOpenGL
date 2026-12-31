@@ -569,7 +569,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             shipModelMatrix[12] = sfx * surgeZ
             shipModelMatrix[13] = sfy * surgeZ
             shipModelMatrix[14] = sfz * surgeZ
-            if (warpPhase != 0f) {
+            if (warpPhase != 0f && starshipIndex != StarshipMesh.SHIP_DISCOVERY) {
                 val progress = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else (1f + warpPhase).coerceIn(0f, 1f)
                 val warpScaleZ = if (warpPhase > 0f) {
                     1f + progress * progress * 14.0f
@@ -606,18 +606,12 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
             // Discovery's wide, flat saucer needs a higher aft-quarter camera to read
             // clearly; keep its orbit gentle so the saucer face and both rings stay visible.
-            val camAz = if (isDiscoveryView && discoverySporeLock) {
-                0.16f
-            } else if (isDiscoveryView) {
-                0.28f * sin(t * 0.13f + 0.4f) + 0.08f * cos(t * 0.21f)
-            } else 0.52f * sin(t * 0.16f + 0.4f) + 0.18f * cos(t * 0.29f)
-            val camEl = if (isDiscoveryView && discoverySporeLock) {
-                0.52f
-            } else if (isDiscoveryView) {
-                0.52f + 0.07f * sin(t * 0.15f + 0.8f)
+            val camAz = 0.52f * sin(t * 0.16f + 0.4f) + 0.18f * cos(t * 0.29f)
+            val camEl = if (isDiscoveryView) {
+                0.20f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
             } else 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
-            val camDist = (baseCamDist * if (isDiscoveryView) 0.84f else 1f) - (if (discoverySporeLock) 0f else 0.42f * sin(t * 0.26f)) - shipBeat * 0.12f
+            val camDist = (baseCamDist * if (isDiscoveryView) 0.91f else 1f) - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
 
             val ox = sin(camAz) * cos(camEl) * camDist
             val oy = sin(camEl) * camDist
@@ -801,15 +795,17 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         GLES30.glFrontFace(GLES30.GL_CCW)
         GLES30.glDisable(GLES30.GL_BLEND)
 
-        if (warpPhase <= 0.92f || (sporeTransitionActive && (isDiscovery || warpPhase > 0f))) {
-            if (isDiscovery || (sporeTransitionActive && warpPhase > 0f)) {
-                val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f && isDiscovery) (-warpPhase).coerceIn(0f, 1f) else 0f
+        if (warpPhase <= 0.92f) {
+            if (isDiscovery) {
+                val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f) (-warpPhase).coerceIn(0f, 1f) else 0f
+                val spinTurns = if (warpPhase > 0f) sporeAmount else if (warpPhase < 0f) (1f - sporeAmount) else 0f
+                val spinDegrees = spinTurns * 1080f
                 if (sporeAmount > 0.001f) {
                     GLES30.glEnable(GLES30.GL_BLEND)
                     GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
                     GLES30.glDepthMask(false)
                 }
-                discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime, sporeAmount)
+                discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime, sporeAmount, spinDegrees)
                 if (sporeAmount > 0.001f) {
                     GLES30.glDisable(GLES30.GL_BLEND)
                     GLES30.glDepthMask(true)

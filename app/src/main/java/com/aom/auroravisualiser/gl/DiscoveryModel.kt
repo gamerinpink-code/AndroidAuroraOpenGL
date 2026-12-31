@@ -90,7 +90,7 @@ class DiscoveryModel(private val context: Context) {
         }.onFailure { android.util.Log.e("DiscoveryModel","Could not initialise imported Discovery",it) }
     }
 
-    fun draw(viewProj: FloatArray, baseModel: FloatArray, cameraX: Float, cameraY: Float, cameraZ: Float, flowTime: Float, sporeAmount: Float = 0f) {
+    fun draw(viewProj: FloatArray, baseModel: FloatArray, cameraX: Float, cameraY: Float, cameraZ: Float, flowTime: Float, sporeAmount: Float = 0f, shipSpinDegrees: Float = 0f) {
         if (!ready) return
         GLES30.glUseProgram(program)
         GLES30.glUniformMatrix4fv(viewLoc,1,false,viewProj,0)
@@ -107,11 +107,17 @@ class DiscoveryModel(private val context: Context) {
         GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2,2,GLES30.GL_FLOAT,false,stride,24)
         for (part in parts) {
             System.arraycopy(baseModel,0,modelScratch,0,16)
+            if (shipSpinDegrees != 0f) {
+                Matrix.rotateM(modelScratch,0,shipSpinDegrees,0f,0f,1f)
+            }
             if (part.ring) {
                 val speed = if (part.name == "Saucer_Ring_Inner") 19f else -11f
                 val angle = flowTime * speed
                 Matrix.translateM(modelScratch,0,part.pivot[0],part.pivot[1],part.pivot[2])
                 Matrix.rotateM(modelScratch,0,angle,0f,1f,0f)
+                if (part.name == "Saucer_Ring_Inner" && shipSpinDegrees != 0f) {
+                    Matrix.rotateM(modelScratch,0,-shipSpinDegrees,0f,0f,1f)
+                }
                 Matrix.translateM(modelScratch,0,-part.pivot[0],-part.pivot[1],-part.pivot[2])
             }
             GLES30.glUniformMatrix4fv(modelLoc,1,false,modelScratch,0)
@@ -142,16 +148,15 @@ vec3 n=normalize(vNormal); vec3 l=normalize(vec3(-0.4,0.75,0.55)); vec3 v=normal
 float diffuse=0.22+0.62*max(dot(n,l),0.0); float spec=pow(max(dot(reflect(-l,n),v),0.0),36.0)*0.12;
 float pulse=0.82+0.18*sin(uTime*2.0); vec3 glow=uEmissive*(0.20*pulse);
 vec3 c=albedo*diffuse+vec3(spec)+glow;
-// Spore-drive transition: hull fragments dissolve into fine blue-violet motes.
-float sporeNoise=hash31(floor(vWorld*22.0)+floor(uTime*2.0));
+// Smooth spore-drive energy wash. Geometry remains intact; the whole ship
+// fades coherently while a restrained blue-violet field builds around it.
 float wave=0.5+0.5*sin(vWorld.y*0.055+vWorld.x*0.021-uTime*3.2);
-float dissolve=smoothstep(uSpore*0.92-0.10,uSpore*0.92+0.10,wave*0.72+sporeNoise*0.28);
-float sporeGlow=uSpore*(0.18+0.42*sporeNoise+0.40*wave);
-c=mix(c,vec3(0.035,0.20,0.62)+vec3(0.12,0.48,0.95)*sporeNoise, uSpore*0.58);
-c+=vec3(0.04,0.30,0.85)*sporeGlow;
+float sporeGlow=uSpore*(0.12+0.18*wave);
+c=mix(c,vec3(0.025,0.16,0.48),uSpore*0.28);
+c+=vec3(0.035,0.20,0.62)*sporeGlow;
 // Soft highlight roll-off prevents bright hull materials from clipping to white.
 c=c/(vec3(1.0)+c*0.28);
-fragColor=vec4(c, uColor.a*(1.0-uSpore*0.94)); }
+fragColor=vec4(c, uColor.a*(1.0-uSpore)); }
 """
     }
 }
