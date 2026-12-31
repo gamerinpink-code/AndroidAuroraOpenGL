@@ -373,7 +373,7 @@ vec3 directLight(vec3 n,vec3 v,vec3 l,vec3 albedo,float metallic,float roughness
 void main(){
     vec3 baseSample=vec3(1.0);
     if(uHasBase==1) baseSample=srgbToLinear(texture(uBaseMap,vUv).rgb);
-    vec3 albedo=srgbToLinear(uColor.rgb)*baseSample;
+    vec3 albedo=uColor.rgb*baseSample;
     float metallic=clamp(uMetallic,0.0,1.0);
     float roughness=clamp(uRoughness,0.08,1.0);
     float ao=1.0;

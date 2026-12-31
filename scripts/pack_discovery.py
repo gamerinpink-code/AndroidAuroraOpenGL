@@ -24,7 +24,7 @@ def pack_texture(image, kind):
         return texture_cache[kind][digest]
     index = len(texture_cache[kind])
     texture_cache[kind][digest] = index
-    image.save(out / f'discovery_{kind}_{index:02d}.webp', 'WEBP', quality=98, method=6)
+    image.save(out / f'discovery_{kind}_{index:02d}.webp', 'WEBP', quality=100, method=6, lossless=(kind != 'base'))
     return index
 
 def rgba_factor(value):
