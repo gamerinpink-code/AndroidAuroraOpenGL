@@ -172,7 +172,6 @@ class DiscoveryModel(private val context: Context) {
         GLES30.glUniform1f(timeLoc,flowTime)
         GLES30.glUniform1f(sporeLoc,sporeAmount.coerceIn(0f,1f))
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glUniform1i(samplerLoc,0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vbo)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER,ibo)
         val stride=48
