@@ -9,23 +9,45 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
 
-/** Compact, high-contrast LCARS fleet identification panel with class-specific vector silhouettes. */
+/**
+ * Compact LCARS fleet identifier. The five silhouettes are independently drawn from
+ * published Star Trek orthographic/LCARS blueprint references, simplified for legibility
+ * at HUD size rather than reusing one generic saucer-and-nacelle icon.
+ */
 class FleetIdentityHudView(
     context: Context,
     private val desiredWidth: Int,
     private val desiredHeight: Int
 ) : View(context) {
-    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(232, 3, 8, 20) }
-    private val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f; color = Color.rgb(66, 205, 238) }
-    private val cyan = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.75f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = Color.rgb(105, 232, 255); setShadowLayer(3f, 0f, 0f, Color.argb(150, 35, 190, 255)) }
-    private val dimCyan = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.85f; color = Color.argb(180, 67, 159, 190) }
-    private val orange = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 160, 72) }
-    private val orangeLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 170, 82); style = Paint.Style.STROKE; strokeWidth = 1.1f }
-    private val whiteText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(239, 248, 255); textSize = 13.2f; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); letterSpacingCompat() }
-    private val headerText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(15, 24, 38); textSize = 8.2f; typeface = Typeface.create("sans-serif", Typeface.BOLD) }
-    private val classText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(183, 132, 255); textSize = 9.4f; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD) }
-    private val tinyText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(116, 207, 230); textSize = 7.2f; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
-    private val nacelleGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 113, 76); style = Paint.Style.FILL }
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 3, 8, 18) }
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 1.25f; color = Color.rgb(65, 190, 220)
+    }
+    private val hull = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 1.55f; strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND; color = Color.rgb(135, 222, 246)
+    }
+    private val detail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 0.65f; color = Color.argb(190, 75, 151, 187)
+    }
+    private val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 164, 83) }
+    private val accentLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 0.85f; color = Color.rgb(255, 164, 83)
+    }
+    private val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(241, 248, 255); textSize = 14f
+        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    }
+    private val sub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(189, 145, 255); textSize = 9.5f
+        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    }
+    private val micro = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(105, 190, 215); textSize = 7f
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 135, 80) }
+
     private var shipName = "U.S.S. VOYAGER"
     private var registry = "NCC-74656"
     private var shipClass = "INTREPID-CLASS"
@@ -44,187 +66,141 @@ class FleetIdentityHudView(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val save = canvas.save()
-        canvas.scale(width / 380f, height / 150f)
-        canvas.drawRoundRect(RectF(1f, 1f, 379f, 149f), 15f, 15f, bg)
-        canvas.drawRoundRect(RectF(1f, 1f, 379f, 149f), 15f, 15f, panel)
+        canvas.scale(width / 380f, height / 112f)
 
-        // LCARS rail and a dark title strip keep the heading readable on every palette.
-        canvas.drawRoundRect(RectF(8f, 8f, 24f, 142f), 7f, 7f, orange)
-        canvas.drawRoundRect(RectF(29f, 8f, 371f, 25f), 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(17, 28, 45) })
-        canvas.drawRoundRect(RectF(29f, 8f, 35f, 25f), 3f, 3f, orange)
-        canvas.drawText("STARFLEET  /  UNITED FEDERATION OF PLANETS", 43f, 19.5f, tinyText)
-        canvas.drawText("VESSEL IDENTIFICATION", 285f, 19.5f, classText)
+        canvas.drawRoundRect(RectF(0.7f, 0.7f, 379.3f, 111.3f), 11f, 11f, bg)
+        canvas.drawRoundRect(RectF(0.7f, 0.7f, 379.3f, 111.3f), 11f, 11f, border)
+        canvas.drawRoundRect(RectF(7f, 7f, 17f, 105f), 4f, 4f, accent)
+        canvas.drawRoundRect(RectF(23f, 7f, 372f, 22f), 5f, 5f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(18, 29, 45) })
+        canvas.drawText("STARFLEET  /  VESSEL IDENTIFICATION", 31f, 17.5f, micro)
+        canvas.drawText(shipName, 27f, 41f, title)
+        canvas.drawText("$registry   /   $shipClass", 28f, 53f, sub)
+        canvas.drawLine(27f, 59f, 365f, 59f, detail)
 
-        canvas.drawText(shipName, 38f, 48f, whiteText)
-        canvas.drawText("$registry   /   $shipClass", 39f, 62f, classText)
-        canvas.drawLine(38f, 68f, 360f, 68f, dimCyan)
+        // Small, class-specific side elevation. Its footprint is intentionally restrained.
+        canvas.save()
+        canvas.translate(0f, -3f)
+        when {
+            shipClass.contains("INTREPID") -> drawIntrepid(canvas)
+            shipClass.contains("CONSTITUTION") -> drawConstitution(canvas)
+            shipClass.contains("GALAXY") -> drawGalaxy(canvas)
+            shipClass.contains("CROSSFIELD") -> drawCrossfield(canvas)
+            shipClass.contains("NX") -> drawNx(canvas)
+            else -> drawIntrepid(canvas)
+        }
+        canvas.restore()
 
-        drawShipSideProfile(canvas)
-
-        canvas.drawLine(38f, 133f, 360f, 133f, dimCyan)
-        canvas.drawLine(38f, 123f, 38f, 129f, orangeLine)
-        canvas.drawLine(360f, 123f, 360f, 129f, orangeLine)
-        canvas.drawText("ORTHOGRAPHIC SIDE ELEVATION  /  FLEET DATABASE", 39f, 145f, tinyText)
-        canvas.drawText("TAP TO CYCLE VESSEL", 264f, 145f, tinyText)
+        canvas.drawLine(27f, 91f, 365f, 91f, detail)
+        for (x in 27..365 step 21) canvas.drawLine(x.toFloat(), 89f, x.toFloat(), 93f, detail)
+        canvas.drawText("SIDE ELEVATION", 28f, 103f, micro)
+        canvas.drawText("FLEET DATABASE  /  TAP TO CYCLE", 239f, 103f, micro)
         canvas.restoreToCount(save)
     }
 
-    private fun drawShipSideProfile(canvas: Canvas) {
-        when {
-            shipClass.contains("INTREPID") -> drawIntrepidProfile(canvas)
-            shipClass.contains("CONSTITUTION") -> drawConstitutionProfile(canvas)
-            shipClass.contains("GALAXY") -> drawGalaxyProfile(canvas)
-            shipClass.contains("CROSSFIELD") -> drawCrossfieldProfile(canvas)
-            shipClass.contains("NX") -> drawNxProfile(canvas)
-            else -> drawIntrepidProfile(canvas)
-        }
-        // Registration baseline and scale ticks.
-        canvas.drawLine(38f, 130f, 360f, 130f, dimCyan)
-        for (x in 38..360 step 16) canvas.drawLine(x.toFloat(), 128f, x.toFloat(), 132f, dimCyan)
+    private fun path(canvas: Canvas, vararg xy: Float) {
+        val p = Path()
+        p.moveTo(xy[0], xy[1])
+        var i = 2
+        while (i + 1 < xy.size) { p.lineTo(xy[i], xy[i + 1]); i += 2 }
+        p.close()
+        canvas.drawPath(p, hull)
     }
 
-    private fun drawIntrepidProfile(canvas: Canvas) {
-        val primary = Path().apply {
-            moveTo(43f, 96f); cubicTo(58f, 82f, 108f, 79f, 158f, 90f)
-            lineTo(181f, 96f); cubicTo(150f, 105f, 85f, 107f, 43f, 99f); close()
-        }
-        canvas.drawPath(primary, cyan)
-        canvas.drawLine(55f, 95f, 164f, 95f, dimCyan)
-        canvas.drawPath(Path().apply {
-            moveTo(145f, 98f); lineTo(190f, 98f); lineTo(224f, 105f)
-            lineTo(259f, 105f); lineTo(282f, 111f); lineTo(242f, 116f)
-            lineTo(190f, 110f); lineTo(160f, 104f); close()
-        }, cyan)
-        canvas.drawLine(190f, 107f, 270f, 109f, dimCyan)
-        canvas.drawPath(Path().apply {
-            moveTo(158f, 91f); lineTo(187f, 78f); lineTo(214f, 78f)
-            lineTo(201f, 96f); lineTo(180f, 100f); close()
-        }, cyan)
-        canvas.drawPath(Path().apply {
-            moveTo(160f, 103f); lineTo(190f, 117f); lineTo(214f, 117f)
-            lineTo(201f, 104f); lineTo(181f, 100f); close()
-        }, cyan)
-        drawNacelle(canvas, RectF(198f, 75f, 350f, 83f), true)
-        drawNacelle(canvas, RectF(198f, 114f, 350f, 122f), false)
-        canvas.drawLine(49f, 89f, 49f, 101f, orangeLine)
+    private fun nacelle(canvas: Canvas, x1: Float, y: Float, x2: Float, h: Float = 4.5f) {
+        val r = RectF(x1, y, x2, y + h)
+        canvas.drawRoundRect(r, 2.2f, 2.2f, hull)
+        canvas.drawLine(x1 + 5f, y + h / 2f, x2 - 5f, y + h / 2f, detail)
+        canvas.drawLine(x1 + 3f, y + 1f, x1 + 3f, y + h - 1f, accentLine)
+        canvas.drawCircle(x1 + 3f, y + h / 2f, 1.5f, glow)
     }
 
-    private fun drawConstitutionProfile(canvas: Canvas) {
-        val saucer = Path().apply {
-            moveTo(43f, 96f); cubicTo(52f, 81f, 101f, 78f, 143f, 88f)
-            cubicTo(160f, 92f, 168f, 97f, 151f, 103f)
-            cubicTo(111f, 111f, 62f, 106f, 43f, 100f); close()
-        }
-        canvas.drawPath(saucer, cyan)
-        canvas.drawLine(52f, 95f, 153f, 95f, dimCyan)
-        canvas.drawCircle(101f, 83f, 2.5f, orange)
-        canvas.drawPath(Path().apply {
-            moveTo(151f, 96f); lineTo(190f, 96f); lineTo(211f, 102f)
-            lineTo(190f, 108f); lineTo(155f, 103f); close()
-        }, cyan)
-        canvas.drawPath(Path().apply {
-            moveTo(187f, 100f); lineTo(221f, 94f); lineTo(285f, 97f)
-            lineTo(314f, 103f); lineTo(288f, 110f); lineTo(223f, 112f)
-            lineTo(190f, 106f); close()
-        }, cyan)
-        canvas.drawLine(215f, 104f, 304f, 104f, dimCyan)
-        canvas.drawPath(Path().apply {
-            moveTo(188f, 96f); lineTo(216f, 79f); lineTo(235f, 79f); lineTo(218f, 101f)
-        }, cyan)
-        canvas.drawPath(Path().apply {
-            moveTo(188f, 106f); lineTo(216f, 120f); lineTo(235f, 120f); lineTo(218f, 108f)
-        }, cyan)
-        drawNacelle(canvas, RectF(218f, 75f, 351f, 83f), true)
-        drawNacelle(canvas, RectF(218f, 116f, 351f, 124f), false)
+    private fun drawIntrepid(c: Canvas) {
+        // Voyager: flattened forward saucer, compact aft engineering body, articulated nacelles.
+        c.drawPath(Path().apply {
+            moveTo(35f, 72f); cubicTo(48f, 64f, 83f, 62f, 112f, 67f)
+            lineTo(133f, 71f); cubicTo(115f, 77f, 67f, 79f, 35f, 74f); close()
+        }, hull)
+        c.drawLine(45f, 71f, 124f, 71f, detail)
+        c.drawCircle(82f, 64.5f, 1.5f, accent)
+        path(c, 123f, 70f, 154f, 70f, 177f, 74f, 162f, 79f, 128f, 76f)
+        path(c, 148f, 70f, 164f, 63f, 188f, 63f, 178f, 72f)
+        path(c, 148f, 77f, 164f, 84f, 188f, 84f, 178f, 78f)
+        nacelle(c, 184f, 61f, 350f, 4.5f)
+        nacelle(c, 184f, 82f, 350f, 4.5f)
+        c.drawLine(165f, 65f, 187f, 62f, detail)
+        c.drawLine(165f, 82f, 187f, 84f, detail)
     }
 
-    private fun drawGalaxyProfile(canvas: Canvas) {
-        // Broad Galaxy-class saucer and deep secondary hull are deliberately dominant.
-        val saucer = Path().apply {
-            moveTo(41f, 97f); cubicTo(50f, 78f, 111f, 74f, 171f, 86f)
-            cubicTo(190f, 90f, 201f, 97f, 184f, 104f)
-            cubicTo(137f, 115f, 62f, 109f, 41f, 100f); close()
-        }
-        canvas.drawPath(saucer, cyan)
-        canvas.drawLine(51f, 96f, 185f, 96f, dimCyan)
-        canvas.drawCircle(115f, 80f, 2.8f, orange)
-        canvas.drawPath(Path().apply {
-            moveTo(167f, 98f); lineTo(209f, 98f); lineTo(226f, 106f)
-            lineTo(209f, 114f); lineTo(175f, 108f); close()
-        }, cyan)
-        canvas.drawPath(Path().apply {
-            moveTo(201f, 99f); lineTo(237f, 94f); lineTo(301f, 97f)
-            lineTo(330f, 104f); lineTo(301f, 113f); lineTo(239f, 115f)
-            lineTo(210f, 108f); close()
-        }, cyan)
-        canvas.drawLine(225f, 105f, 320f, 105f, dimCyan)
-        canvas.drawPath(Path().apply {
-            moveTo(207f, 99f); lineTo(239f, 78f); lineTo(259f, 78f); lineTo(238f, 101f)
-        }, cyan)
-        canvas.drawPath(Path().apply {
-            moveTo(207f, 108f); lineTo(239f, 123f); lineTo(259f, 123f); lineTo(238f, 111f)
-        }, cyan)
-        drawNacelle(canvas, RectF(240f, 74f, 354f, 82f), true)
-        drawNacelle(canvas, RectF(240f, 118f, 354f, 126f), false)
+    private fun drawConstitution(c: Canvas) {
+        // Constitution: classic saucer/neck/secondary hull with two long parallel nacelles.
+        c.drawPath(Path().apply {
+            moveTo(35f, 71f); cubicTo(44f, 62f, 80f, 60f, 111f, 66f)
+            cubicTo(123f, 69f, 126f, 73f, 113f, 76f)
+            cubicTo(80f, 81f, 46f, 77f, 35f, 73f); close()
+        }, hull)
+        c.drawLine(43f, 70f, 116f, 70f, detail)
+        c.drawCircle(81f, 62.5f, 1.6f, accent)
+        path(c, 112f, 70f, 145f, 70f, 158f, 74f, 143f, 77f, 114f, 75f)
+        path(c, 143f, 73f, 165f, 68f, 208f, 70f, 226f, 74f, 207f, 79f, 165f, 79f)
+        c.drawLine(162f, 73f, 219f, 74f, detail)
+        path(c, 139f, 70f, 161f, 60f, 175f, 60f, 164f, 72f)
+        path(c, 139f, 77f, 161f, 86f, 175f, 86f, 164f, 78f)
+        nacelle(c, 166f, 59f, 350f, 4.5f)
+        nacelle(c, 166f, 84f, 350f, 4.5f)
     }
 
-    private fun drawCrossfieldProfile(canvas: Canvas) {
-        // Crossfield's long paired nacelles and angular pylons distinguish it from the other fleet.
-        val saucer = Path().apply {
-            moveTo(42f, 97f); cubicTo(52f, 84f, 100f, 80f, 143f, 89f)
-            lineTo(164f, 97f); cubicTo(143f, 106f, 81f, 108f, 42f, 100f); close()
-        }
-        canvas.drawPath(saucer, cyan)
-        canvas.drawLine(53f, 97f, 155f, 97f, dimCyan)
-        canvas.drawPath(Path().apply {
-            moveTo(145f, 98f); lineTo(185f, 95f); lineTo(219f, 101f)
-            lineTo(255f, 105f); lineTo(237f, 111f); lineTo(191f, 110f)
-            lineTo(159f, 105f); close()
-        }, cyan)
-        canvas.drawLine(179f, 104f, 246f, 106f, dimCyan)
-        canvas.drawPath(Path().apply {
-            moveTo(158f, 94f); lineTo(194f, 77f); lineTo(220f, 77f)
-            lineTo(207f, 87f); lineTo(184f, 101f); close()
-        }, cyan)
-        canvas.drawPath(Path().apply {
-            moveTo(158f, 105f); lineTo(194f, 123f); lineTo(220f, 123f)
-            lineTo(207f, 113f); lineTo(184f, 101f); close()
-        }, cyan)
-        drawNacelle(canvas, RectF(203f, 73f, 355f, 81f), true)
-        drawNacelle(canvas, RectF(203f, 119f, 355f, 127f), false)
+    private fun drawGalaxy(c: Canvas) {
+        // Galaxy: broad, gently domed saucer; long neck and deep engineering hull.
+        c.drawPath(Path().apply {
+            moveTo(31f, 71f); cubicTo(43f, 59f, 92f, 57f, 134f, 64f)
+            cubicTo(151f, 67f, 160f, 71f, 145f, 76f)
+            cubicTo(105f, 83f, 49f, 79f, 31f, 73f); close()
+        }, hull)
+        c.drawLine(42f, 70f, 149f, 70f, detail)
+        c.drawCircle(93f, 60f, 1.7f, accent)
+        path(c, 141f, 71f, 177f, 71f, 194f, 77f, 176f, 81f, 145f, 76f)
+        path(c, 174f, 73f, 203f, 68f, 245f, 70f, 268f, 75f, 244f, 82f, 203f, 82f, 178f, 78f)
+        c.drawLine(194f, 76f, 258f, 76f, detail)
+        path(c, 172f, 72f, 197f, 59f, 212f, 59f, 198f, 74f)
+        path(c, 172f, 79f, 197f, 88f, 212f, 88f, 198f, 81f)
+        nacelle(c, 197f, 58f, 350f, 4.5f)
+        nacelle(c, 197f, 86f, 350f, 4.5f)
     }
 
-    private fun drawNxProfile(canvas: Canvas) {
-        // NX-01 has a continuous forward hull, not a detached saucer.
-        val primary = Path().apply {
-            moveTo(42f, 100f); lineTo(67f, 90f); cubicTo(111f, 83f, 162f, 88f, 205f, 96f)
-            lineTo(248f, 101f); lineTo(226f, 109f); lineTo(158f, 112f); lineTo(91f, 107f); close()
-        }
-        canvas.drawPath(primary, cyan)
-        canvas.drawLine(57f, 99f, 230f, 103f, dimCyan)
-        canvas.drawPath(Path().apply {
-            moveTo(103f, 96f); lineTo(132f, 82f); lineTo(164f, 82f)
-            lineTo(184f, 98f); lineTo(159f, 104f); close()
-        }, cyan)
-        canvas.drawPath(Path().apply {
-            moveTo(115f, 106f); lineTo(142f, 120f); lineTo(169f, 120f)
-            lineTo(186f, 108f); lineTo(160f, 104f); close()
-        }, cyan)
-        drawNacelle(canvas, RectF(150f, 76f, 350f, 83f), true)
-        drawNacelle(canvas, RectF(150f, 117f, 350f, 124f), false)
-        canvas.drawLine(48f, 94f, 48f, 106f, orangeLine)
+    private fun drawCrossfield(c: Canvas) {
+        // Crossfield/Discovery: unusually wide forward disc, long paired nacelles on swept pylons.
+        c.drawPath(Path().apply {
+            moveTo(32f, 71f); cubicTo(45f, 61f, 87f, 59f, 124f, 66f)
+            lineTo(143f, 71f); cubicTo(123f, 78f, 68f, 80f, 32f, 74f); close()
+        }, hull)
+        c.drawLine(43f, 71f, 133f, 71f, detail)
+        c.drawCircle(88f, 62.5f, 1.6f, accent)
+        path(c, 130f, 70f, 164f, 69f, 195f, 75f, 176f, 80f, 140f, 76f)
+        path(c, 153f, 69f, 184f, 59f, 205f, 59f, 193f, 70f)
+        path(c, 153f, 77f, 184f, 88f, 205f, 88f, 193f, 80f)
+        nacelle(c, 198f, 57f, 350f, 4.5f)
+        nacelle(c, 198f, 87f, 350f, 4.5f)
+        c.drawLine(178f, 65f, 201f, 59f, detail)
+        c.drawLine(178f, 83f, 201f, 87f, detail)
     }
 
-    private fun drawNacelle(canvas: Canvas, rect: RectF, upper: Boolean) {
-        canvas.drawRoundRect(rect, 4f, 4f, cyan)
-        val cy = rect.centerY()
-        canvas.drawLine(rect.left + 9f, cy, rect.right - 9f, cy, dimCyan)
-        canvas.drawLine(rect.left + 4f, rect.top + 1.5f, rect.left + 4f, rect.bottom - 1.5f, orangeLine)
-        canvas.drawLine(rect.right - 5f, rect.top + 1.5f, rect.right - 5f, rect.bottom - 1.5f, orangeLine)
-        canvas.drawCircle(rect.left + 4f, cy, 2.2f, nacelleGlow)
-    }
-
-    private fun Paint.letterSpacingCompat() {
-        // Paint has no letter-spacing property; retained as a named style hook for consistency.
+    private fun drawNx(c: Canvas) {
+        // NX-01: continuous forward hull, raised bridge dome, compact engineering section.
+        c.drawPath(Path().apply {
+            moveTo(31f, 73f); lineTo(49f, 67f); cubicTo(91f, 62f, 137f, 66f, 176f, 72f)
+            lineTo(207f, 75f); lineTo(190f, 81f); lineTo(139f, 83f); lineTo(76f, 79f); close()
+        }, hull)
+        c.drawLine(43f, 73f, 198f, 76f, detail)
+        c.drawPath(Path().apply {
+            moveTo(94f, 68f); lineTo(109f, 61f); lineTo(127f, 61f)
+            lineTo(145f, 70f); lineTo(128f, 74f); close()
+        }, hull)
+        c.drawCircle(116f, 60.5f, 1.4f, accent)
+        path(c, 142f, 72f, 164f, 69f, 187f, 73f, 169f, 78f, 145f, 77f)
+        path(c, 144f, 70f, 165f, 59f, 181f, 59f, 169f, 72f)
+        path(c, 144f, 79f, 165f, 88f, 181f, 88f, 169f, 80f)
+        nacelle(c, 169f, 57f, 350f, 4.5f)
+        nacelle(c, 169f, 87f, 350f, 4.5f)
     }
 }
