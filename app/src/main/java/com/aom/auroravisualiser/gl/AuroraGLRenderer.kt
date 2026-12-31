@@ -771,7 +771,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
                 camPosX, camPosY, camPosZ,
                 rightX, rightY, rightZ,
                 upX, upY, upZ,
-                shipPhase, shipFlowTime, shipBass, shipMid, shipHigh, shipBeat, palette, tempoDt
+                shipPhase, shipFlowTime, shipBass, shipMid, shipHigh, shipBeat, palette
             )
         }
     }

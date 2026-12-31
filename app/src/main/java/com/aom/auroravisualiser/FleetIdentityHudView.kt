@@ -19,9 +19,9 @@ class FleetIdentityHudView(
     private val cyan = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.55f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = Color.rgb(105, 229, 255) }
     private val dimCyan = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f; color = Color.argb(170, 67, 159, 190) }
     private val orange = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 158, 76) }
-    private val whiteText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(225, 245, 250); textSize = 11f; typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD); letterSpacing = 0.06f }
-    private val titleText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 174, 91); textSize = 8f; typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD); letterSpacing = 0.12f }
-    private val tinyText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(105, 205, 225); textSize = 6.5f; typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL); letterSpacing = 0.08f }
+    private val whiteText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(225, 245, 250); textSize = 11f; typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD) }
+    private val titleText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 174, 91); textSize = 8f; typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD) }
+    private val tinyText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(105, 205, 225); textSize = 6.5f; typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL) }
     private var shipName = "USS VOYAGER"
     private var registry = "NCC-74656"
     private var shipClass = "INTREPID CLASS"
