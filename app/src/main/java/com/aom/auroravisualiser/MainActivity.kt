@@ -1407,9 +1407,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun changeFleetShip() {
         if (!isStardustWarpActive()) return
+        val previousShip = glView.renderer.getStarshipIndex()
         glView.queueEvent { glView.renderer.cycleStarshipWithWarp() }
-        // Warp-out reaches the ship swap at about 870 ms. Read identity after the renderer commits it.
-        mainHandler.postDelayed({ updateFleetIdentity() }, 1050L)
+        // Follow the renderer's real swap instead of guessing its timing.
+        val startedAt = android.os.SystemClock.uptimeMillis()
+        val syncIdentity = object : Runnable {
+            override fun run() {
+                val currentShip = glView.renderer.getStarshipIndex()
+                if (currentShip != previousShip || android.os.SystemClock.uptimeMillis() - startedAt > 4500L) {
+                    updateFleetIdentity()
+                } else {
+                    mainHandler.postDelayed(this, 40L)
+                }
+            }
+        }
+        mainHandler.post(syncIdentity)
     }
 
     private fun buildHudText(): String {

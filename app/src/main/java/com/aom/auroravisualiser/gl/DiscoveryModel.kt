@@ -14,12 +14,12 @@ import kotlin.random.Random
 class DiscoveryModel(private val context: Context) {
     private data class Part(
         val name: String, val first: Int, val count: Int, val color: FloatArray,
-        val emissive: FloatArray, val metallic: Float, val roughness: Float, val pivot: FloatArray, val ring: Boolean, val innerRing: Boolean, val textured: Boolean
+        val emissive: FloatArray, val metallic: Float, val roughness: Float, val pivot: FloatArray, val ring: Boolean, val innerRing: Boolean, val textured: Boolean, val textureIndex: Int
     )
     private var program = 0
     private var vbo = 0
     private var ibo = 0
-    private var texture = 0
+    private var textures = IntArray(0)
     private var sporeProgram = 0
     private var sporeVbo = 0
     private val sporeCount = 420
@@ -65,7 +65,7 @@ class DiscoveryModel(private val context: Context) {
                     o.optDouble("metallic",0.18).toFloat().coerceIn(0f,1f),
                     o.optDouble("roughness",0.62).toFloat().coerceIn(0.04f,1f),
                     floats("pivot",3,floatArrayOf(0f,0f,0f)),
-                    o.optBoolean("ring",false), o.optBoolean("innerRing",o.getString("name").contains("Ring_Inner",true)), o.optBoolean("textured",false))
+                    o.optBoolean("ring",false), o.optBoolean("innerRing",o.getString("name").contains("Ring_Inner",true)), o.optBoolean("textured",false), o.optInt("textureIndex",-1))
             }
             parts = parsed
             val ids = IntArray(2)
@@ -88,16 +88,22 @@ class DiscoveryModel(private val context: Context) {
             samplerLoc=GLES30.glGetUniformLocation(program,"uAtlas")
             timeLoc=GLES30.glGetUniformLocation(program,"uTime")
             sporeLoc=GLES30.glGetUniformLocation(program,"uSpore")
-            val bitmap = runCatching { context.assets.open("discovery/discovery_atlas.webp").use { BitmapFactory.decodeStream(it) } }.getOrNull()
-            if (bitmap != null) {
-                val tex=IntArray(1); GLES30.glGenTextures(1,tex,0); texture=tex[0]
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,texture)
+            val textureCount = JSONObject(json).optInt("textureCount",0).coerceIn(0,32)
+            textures = IntArray(textureCount)
+            if (textureCount > 0) GLES30.glGenTextures(textureCount,textures,0)
+            for (textureIndex in 0 until textureCount) {
+                val bitmap = runCatching {
+                    context.assets.open("discovery/discovery_tex_%02d.webp".format(textureIndex)).use { BitmapFactory.decodeStream(it) }
+                }.getOrNull() ?: continue
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,textures[textureIndex])
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR)
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR)
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT)
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_REPEAT)
-                GLUtils.texImage2D(GLES30.GL_TEXTURE_2D,0,bitmap,0); GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,0); bitmap.recycle()
+                GLUtils.texImage2D(GLES30.GL_TEXTURE_2D,0,bitmap,0)
+                GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,0)
+                bitmap.recycle()
             }
             sporeProgram = ShaderCompiler.buildProgram(SPORE_VERTEX, SPORE_FRAGMENT)
             require(sporeProgram != 0) { "Discovery spore shader compilation failed" }
@@ -133,7 +139,7 @@ class DiscoveryModel(private val context: Context) {
         GLES30.glUniform3f(camLoc,cameraX,cameraY,cameraZ)
         GLES30.glUniform1f(timeLoc,flowTime)
         GLES30.glUniform1f(sporeLoc,sporeAmount.coerceIn(0f,1f))
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,texture)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glUniform1i(samplerLoc,0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vbo)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER,ibo)
@@ -150,8 +156,7 @@ class DiscoveryModel(private val context: Context) {
                 Matrix.rotateM(modelScratch,0,shipSpinDegrees,0f,0f,1f)
             }
             if (part.ring) {
-                val angle = if (isInnerRing && shipSpinDegrees != 0f) 0f
-                    else flowTime * if (isInnerRing) 19f else -11f
+                val angle = flowTime * if (isInnerRing) 19f else -11f
                 Matrix.translateM(modelScratch,0,part.pivot[0],part.pivot[1],part.pivot[2])
                 Matrix.rotateM(modelScratch,0,angle,0f,1f,0f)
                 Matrix.translateM(modelScratch,0,-part.pivot[0],-part.pivot[1],-part.pivot[2])
@@ -161,7 +166,9 @@ class DiscoveryModel(private val context: Context) {
             GLES30.glUniform3fv(emissiveLoc,1,part.emissive,0)
             GLES30.glUniform1f(metallicLoc,part.metallic)
             GLES30.glUniform1f(roughnessLoc,part.roughness)
-            GLES30.glUniform1i(texturedLoc,if(part.textured && texture!=0) 1 else 0)
+            val partTexture = part.textureIndex.takeIf { it >= 0 && it < textures.size }?.let { textures[it] } ?: 0
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,partTexture)
+            GLES30.glUniform1i(texturedLoc,if(part.textured && partTexture!=0) 1 else 0)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES,part.count,GLES30.GL_UNSIGNED_INT,part.first*4)
         }
         GLES30.glDisableVertexAttribArray(0); GLES30.glDisableVertexAttribArray(1); GLES30.glDisableVertexAttribArray(2)

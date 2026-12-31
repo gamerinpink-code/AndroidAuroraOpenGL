@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pack the supplied Discovery GLB into deterministic GLES-friendly buffers."""
-import json, struct, sys
+import json, struct, sys, hashlib
 from pathlib import Path
 import trimesh
 
@@ -9,7 +9,7 @@ out = Path(sys.argv[2] if len(sys.argv) > 2 else 'app/src/main/assets/discovery'
 out.mkdir(parents=True, exist_ok=True)
 scene = trimesh.load(source, force='scene', process=False)
 parts=[]; vertices=[]; indices=[]; vertex_base=0; index_base=0
-atlas=None
+textures={}; texture_files=[]
 for node in scene.graph.nodes_geometry:
     transform, geometry_name = scene.graph[node]
     mesh=scene.geometry[geometry_name]
@@ -22,7 +22,20 @@ for node in scene.graph.nodes_geometry:
     uv=mesh.visual.uv if mesh.visual.uv is not None else [[0,0]]*len(pos)
     mat=getattr(mesh.visual,'material',None)
     tex=getattr(mat,'baseColorTexture',None) if mat else None
-    if tex is not None and atlas is None: atlas=tex.convert('RGBA')
+    texture_index=-1
+    if tex is not None:
+        image=tex.convert('RGBA')
+        import io
+        buf=io.BytesIO(); image.save(buf,format='PNG')
+        digest=hashlib.sha256(buf.getvalue()).hexdigest()
+        if digest not in textures:
+            texture_index=len(textures)
+            textures[digest]=texture_index
+            filename=f'discovery_tex_{texture_index:02d}.webp'
+            image.save(out/filename,'WEBP',quality=96,method=6)
+            texture_files.append(filename)
+        else:
+            texture_index=textures[digest]
     factor=getattr(mat,'baseColorFactor',None) if mat else None
     if factor is None: factor=[210,220,235,255]
     color=[float(v)/255 for v in factor]
@@ -40,12 +53,11 @@ for node in scene.graph.nodes_geometry:
                   'color':color,'emissive':[float(x) for x in emissive],
                   'metallic':float(getattr(mat,'metallicFactor',0.2) or 0.0),
                   'roughness':float(getattr(mat,'roughnessFactor',0.6) or 0.6),
-                  'pivot':pivot,'ring':ring,'innerRing':inner_ring,'textured':tex is not None})
+                  'pivot':pivot,'ring':ring,'innerRing':inner_ring,'textured':texture_index >= 0,'textureIndex':texture_index})
     vertex_base += len(pos); index_base += len(face)
 with (out/'discovery.mesh').open('wb') as f:
     f.write(b'DSC1'); f.write(struct.pack('<II',len(vertices),len(indices)))
     for v in vertices: f.write(struct.pack('<8f',*v))
     for i in indices: f.write(struct.pack('<I',i))
-if atlas is not None: atlas.save(out/'discovery_atlas.webp','WEBP',quality=92,method=6)
-(out/'discovery_parts.json').write_text(json.dumps({'format':'DSC1','vertexStrideFloats':8,'parts':parts},indent=2)+'\\n')
+(out/'discovery_parts.json').write_text(json.dumps({'format':'DSC1','vertexStrideFloats':8,'textureCount':len(textures),'parts':parts},indent=2)+'\\n')
 print(f'Packed {len(parts)} parts, {vertex_base} vertices, {index_base//3} triangles')
