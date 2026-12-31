@@ -28,7 +28,8 @@ for node in scene.graph.nodes_geometry:
     color=[float(v)/255 for v in factor]
     emissive=getattr(mat,'emissiveFactor',[0,0,0])
     emissive=[0,0,0] if emissive is None else list(emissive)
-    ring=node in ('Saucer_Ring_Inner','Saucer_Ring_Outer')
+    ring_name = f'{node} {geometry_name}'.lower().replace('-', '_').replace(' ', '_')
+    ring = ('saucer_ring_inner' in ring_name or 'saucer_ring_outer' in ring_name)
     pivot=list(transform[:3,3]) if ring else [0,0,0]
     for p,n,t in zip(pos,normals,uv): vertices.append((*map(float,p),*map(float,n),float(t[0]),float(t[1])))
     face=mesh.faces.astype('uint32').reshape(-1)

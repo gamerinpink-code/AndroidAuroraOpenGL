@@ -598,10 +598,17 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             warpFwdX = sfx; warpFwdY = sfy; warpFwdZ = sfz
 
             // Dynamic orbiting chase camera swinging smoothly around the aft hemisphere
-            val camAz = 0.52f * sin(t * 0.16f + 0.4f) + 0.18f * cos(t * 0.29f)
-            val camEl = 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
+            val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
+            // Discovery's wide, flat saucer needs a higher aft-quarter camera to read
+            // clearly; keep its orbit gentle so the saucer face and both rings stay visible.
+            val camAz = if (isDiscoveryView) {
+                0.28f * sin(t * 0.13f + 0.4f) + 0.08f * cos(t * 0.21f)
+            } else 0.52f * sin(t * 0.16f + 0.4f) + 0.18f * cos(t * 0.29f)
+            val camEl = if (isDiscoveryView) {
+                0.52f + 0.07f * sin(t * 0.15f + 0.8f)
+            } else 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
-            val camDist = baseCamDist - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
+            val camDist = (baseCamDist * if (isDiscoveryView) 0.78f else 1f) - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
 
             val ox = sin(camAz) * cos(camEl) * camDist
             val oy = sin(camEl) * camDist
@@ -774,7 +781,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         // NX-01 asset is normalized to one unit bow-to-stern, so scale only its render matrix.
         System.arraycopy(shipModelMatrix, 0, shipRenderMatrix, 0, 16)
         if (isNX01) Matrix.scaleM(shipRenderMatrix, 0, 2.95f, 2.95f, 2.95f)
-        if (isDiscovery) Matrix.scaleM(shipRenderMatrix, 0, 0.0040f, 0.0040f, 0.0040f)
+        if (isDiscovery) Matrix.scaleM(shipRenderMatrix, 0, 0.0048f, 0.0048f, 0.0048f)
 
         // Pass A: Opaque 3D Starship hull (depth write + backface culling!)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
