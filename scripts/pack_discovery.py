@@ -106,7 +106,10 @@ def process_part(node_name, mesh, transform, ring_role='fixed'):
     if uv is None:
         uv = np.zeros((len(pos), 2), dtype=np.float64)
     else:
-        uv = np.asarray(uv, dtype=np.float64)
+        # trimesh flips glTF V on import; restore original glTF UVs because
+        # Android GLUtils uploads the Bitmap with the top row at texture V=0.
+        uv = np.asarray(uv, dtype=np.float64).copy()
+        uv[:, 1] = 1.0 - uv[:, 1]
 
     mat = getattr(mesh.visual, 'material', None)
     base_tex = getattr(mat, 'baseColorTexture', None) if mat else None
@@ -130,6 +133,11 @@ def process_part(node_name, mesh, transform, ring_role='fixed'):
     metallic = float(getattr(mat, 'metallicFactor', 1.0) if mat else 0.0)
     roughness = float(getattr(mat, 'roughnessFactor', 1.0) if mat else 1.0)
     ao_strength = float(getattr(mat, 'occlusionTextureStrength', 0.65) if mat else 1.0)
+    if node_name == 'Saucer_Ring_Trusses':
+        # Preserve structural contrast without crushing the underside to black.
+        color = [0.16, 0.18, 0.22, 1.0]
+        metallic = 0.32
+        roughness = 0.68
     tangents = make_tangents(pos, normals, uv, mesh.faces)
     for p, n, t, tan in zip(pos, normals, uv, tangents):
         vertices.append((*map(float,p), *map(float,n), float(t[0]), float(t[1]), *map(float,tan)))

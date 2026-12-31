@@ -162,6 +162,10 @@ class DiscoveryModel(private val context: Context) {
 
     fun draw(viewProj: FloatArray, baseModel: FloatArray, cameraX: Float, cameraY: Float, cameraZ: Float, flowTime: Float, sporeAmount: Float = 0f, shipSpinDegrees: Float = 0f) {
         if (!ready) return
+        // GLB contains deliberately open-sided hull sheets and ventral detail.
+        // Render both sides so the underside does not vanish under global back-face culling.
+        val wasCullEnabled = GLES30.glIsEnabled(GLES30.GL_CULL_FACE)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glUseProgram(program)
         GLES30.glUniform1i(baseSamplerLoc,0)
         GLES30.glUniform1i(normalSamplerLoc,1)
@@ -218,6 +222,7 @@ class DiscoveryModel(private val context: Context) {
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER,0)
         for (unit in 0..3) { GLES30.glActiveTexture(GLES30.GL_TEXTURE0+unit); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,0) }
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        if (wasCullEnabled) GLES30.glEnable(GLES30.GL_CULL_FACE)
         if (sporeAmount > 0.015f && sporeProgram != 0 && sporeVbo != 0) {
             GLES30.glUseProgram(sporeProgram)
             GLES30.glUniformMatrix4fv(sporeViewLoc,1,false,viewProj,0)
@@ -383,6 +388,7 @@ void main(){
         metallic=clamp(metallic*orm.b,0.0,1.0);
     }
     vec3 n=normalize(vNormal);
+    if(!gl_FrontFacing) n=-n;
     if(uHasNormal==1){
         vec3 t=normalize(vTangent-n*dot(n,vTangent));
         vec3 b=normalize(cross(n,t))*vHandedness;
