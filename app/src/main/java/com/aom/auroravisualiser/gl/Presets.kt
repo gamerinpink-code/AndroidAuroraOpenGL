@@ -562,6 +562,7 @@ object Presets {
             float broad = nebulaNoise(vec3(terrain, 2.7));
             float detail = nebulaNoise(vec3(terrain * 2.8 + 11.3, 7.1));
             float ridges = nebulaNoise(vec3(terrain * 5.4 - 4.8, 13.2));
+            float clouds = detail;
             float continents = smoothstep(0.43, 0.66, broad * 0.68 + detail * 0.32);
             float cloudField = smoothstep(0.56, 0.78, detail * 0.58 + ridges * 0.42);
             vec3 surface = mix(landA * 0.72, landB * 1.18, continents);
