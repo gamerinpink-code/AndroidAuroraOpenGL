@@ -756,7 +756,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         // Keep the flight matrix untouched for the warp background. The imported
         // NX-01 asset is normalized to one unit bow-to-stern, so scale only its render matrix.
         System.arraycopy(shipModelMatrix, 0, shipRenderMatrix, 0, 16)
-        if (isNX01) Matrix.scaleM(shipRenderMatrix, 0, 2.70f, 2.70f, 2.70f)
+        if (isNX01) Matrix.scaleM(shipRenderMatrix, 0, 2.95f, 2.95f, 2.95f)
 
         // Pass A: Opaque 3D Starship hull (depth write + backface culling!)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
