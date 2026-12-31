@@ -655,7 +655,11 @@ object Presets {
                 if (abs(part - 0.0) < 0.2 || abs(part - 10.0) < 0.2) {
                     float cs = cos(ringAngle);
                     float sn = sin(ringAngle);
-                    p.xz = mat2(cs, -sn, sn, cs) * p.xz;
+                    // Rotate each ring around the Discovery saucer centre, not the ship origin.
+                    // The saucer is centred at local z=0.86 in buildDiscovery().
+                    vec2 saucerCentre = vec2(0.0, 0.86);
+                    vec2 ringLocal = p.xz - saucerCentre;
+                    p.xz = saucerCentre + mat2(cs, -sn, sn, cs) * ringLocal;
                     n.xz = mat2(cs, -sn, sn, cs) * n.xz;
                 }
             }
