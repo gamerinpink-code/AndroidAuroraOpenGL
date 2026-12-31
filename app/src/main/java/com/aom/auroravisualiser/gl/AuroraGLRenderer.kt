@@ -552,15 +552,15 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             // Non-linear sweeping flight path (multi-harmonic yaw & pitch carving gentle curves)
             // Discovery shares the same natural flight attitude as the rest of the fleet.
             val discoverySporeLock = sporeTransitionActive && (starshipIndex == StarshipMesh.SHIP_DISCOVERY || pendingShipIndex == StarshipMesh.SHIP_DISCOVERY)
-            val shipYaw = 0.34f * sin(t * 0.24f) + 0.14f * sin(t * 0.43f + 1.1f)
-            val shipPitch = 0.14f * sin(t * 0.18f + 0.5f) + 0.06f * cos(t * 0.33f)
-            val nextYaw = 0.34f * sin((t + eps) * 0.24f) + 0.14f * sin((t + eps) * 0.43f + 1.1f)
-            val nextPitch = 0.14f * sin((t + eps) * 0.18f + 0.5f) + 0.06f * cos((t + eps) * 0.33f)
+            val shipYaw = 0.28f * sin(t * 0.24f) + 0.11f * sin(t * 0.43f + 1.1f)
+            val shipPitch = 0.11f * sin(t * 0.18f + 0.5f) + 0.045f * cos(t * 0.33f)
+            val nextYaw = 0.28f * sin((t + eps) * 0.24f) + 0.11f * sin((t + eps) * 0.43f + 1.1f)
+            val nextPitch = 0.11f * sin((t + eps) * 0.18f + 0.5f) + 0.045f * cos((t + eps) * 0.33f)
             val yawRate = (nextYaw - shipYaw) / eps
             val pitchRate = (nextPitch - shipPitch) / eps
 
             // Bank gracefully INTO every turn (+yaw turns nose left/+X => negative roll dips port/+X wing!)
-            val shipRoll = (-yawRate * 2.8f).coerceIn(-0.56f, 0.56f)
+            val shipRoll = (-yawRate * 2.0f).coerceIn(-0.40f, 0.40f)
 
             // Smooth curved plasma wake trailing behind the ship's turn rate
             val targetCurveX = (-yawRate * 4.4f).coerceIn(-1.15f, 1.15f)
@@ -621,10 +621,10 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
             // Discovery's wide, flat saucer needs a higher aft-quarter camera to read
             // clearly; keep its orbit gentle so the saucer face and both rings stay visible.
-            val camAz = 0.52f * sin(t * 0.16f + 0.4f) + 0.18f * cos(t * 0.29f)
-            val camEl = 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
+            val camAz = 0.40f * sin(t * 0.16f + 0.4f) + 0.13f * cos(t * 0.29f)
+            val camEl = 0.12f + 0.17f * sin(t * 0.19f + 1.0f) - 0.04f * sin(t * 0.08f)
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
-            val camDist = (baseCamDist * if (isDiscoveryView) 0.91f else 1f) - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
+            val camDist = (baseCamDist * if (isDiscoveryView) 0.88f else 0.94f) - 0.30f * sin(t * 0.26f) - shipBeat * 0.10f
 
             val ox = sin(camAz) * cos(camEl) * camDist
             val oy = sin(camEl) * camDist
