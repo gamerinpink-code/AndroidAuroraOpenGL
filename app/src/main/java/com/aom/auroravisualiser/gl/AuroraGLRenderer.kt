@@ -795,7 +795,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         GLES30.glFrontFace(GLES30.GL_CCW)
         GLES30.glDisable(GLES30.GL_BLEND)
 
-        if (warpPhase <= 0.92f) {
+        if (warpPhase <= 0.92f || isDiscovery) {
             if (isDiscovery) {
                 val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f) (-warpPhase).coerceIn(0f, 1f) else 0f
                 val easedSpin = sporeAmount * sporeAmount * (3f - 2f * sporeAmount)
