@@ -1243,18 +1243,23 @@ class StarshipMesh {
     // NX-01's hull is supplied by Nx01Model. This function only provides
     // audio-reactive warp ribbons and soft nozzle flares in the same local coordinates.
     private fun buildEnterpriseNX01(sb: ShipBuffers) {
+        // The imported NX-01 bundle is normalized to one unit of bow-to-stern
+        // length. Its twin nacelle exhausts sit farther outboard and aft than
+        // the legacy placeholder coordinates used by the original proxy hull.
+        // Anchor the warp ribbons directly at the two nozzle faces and keep
+        // their bright cores short before they diffuse into the wake.
         uploadTrails(
             sb,
             listOf(
-                TrailSpec(Vec3(0.270f, 0.055f, -0.500f), 0.016f, 1.35f, 1.34f, 0.54f, 14.0f, 0f),
-                TrailSpec(Vec3(-0.270f, 0.055f, -0.500f), 0.016f, 1.35f, 1.34f, 0.54f, 14.0f, 0f)
+                TrailSpec(Vec3(0.347f, 0.084f, -0.744f), 0.012f, 0.92f, 1.18f, 0.48f, 14.0f, 0f),
+                TrailSpec(Vec3(-0.347f, 0.084f, -0.744f), 0.012f, 0.92f, 1.18f, 0.48f, 14.0f, 0f)
             )
         )
         uploadBeacons(
             sb,
             listOf(
-                Triple(Vec3(0.270f, 0.055f, -0.500f), 0.042f, 3f),
-                Triple(Vec3(-0.270f, 0.055f, -0.500f), 0.042f, 3f)
+                Triple(Vec3(0.347f, 0.084f, -0.744f), 0.034f, 3f),
+                Triple(Vec3(-0.347f, 0.084f, -0.744f), 0.034f, 3f)
             )
         )
     }
