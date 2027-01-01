@@ -25,6 +25,25 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         // Attributes per vertex: x, y, size, alpha, colorMix
         private const val FLOATS_PER_FIREFLY_VERTEX = 5
         private const val MAX_SHOCK_RINGS = 2
+        // TV GPUs were being asked to shade every physical 4K pixel for each frame.
+        // Keep the scene render target to 720p and upscale once; Android HUD stays native resolution.
+        private const val MAX_RENDER_WIDTH = 1280
+        private const val MAX_RENDER_HEIGHT = 720
+        private const val PRESENT_VERTEX_SHADER = """#version 300 es
+            layout(location = 0) in vec2 aPos;
+            out vec2 vUv;
+            void main() {
+                vUv = aPos * 0.5 + 0.5;
+                gl_Position = vec4(aPos, 0.0, 1.0);
+            }
+        """
+        private const val PRESENT_FRAGMENT_SHADER = """#version 300 es
+            precision mediump float;
+            in vec2 vUv;
+            uniform sampler2D uScene;
+            out vec4 fragColor;
+            void main() { fragColor = texture(uScene, vUv); }
+        """
     }
 
     private val quadVertices: FloatBuffer = ByteBuffer
@@ -220,6 +239,18 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
 
     private var width = 1920f
     private var height = 1080f
+    private var surfaceWidth = 1920
+    private var surfaceHeight = 1080
+    private var renderWidth = 1280
+    private var renderHeight = 720
+    private var offscreenFramebuffer = 0
+    private var offscreenColorTexture = 0
+    private var offscreenDepthBuffer = 0
+    private var offscreenReady = false
+    private var presentationProgram = 0
+    private var presentationTextureLoc = -1
+    private var firstFrameReadySent = false
+    @Volatile var onFirstFrameReady: (() -> Unit)? = null
     private var lastFrameNs = System.nanoTime()
     private var phase = 0f
     private var trailSampleAccum = 0f
@@ -250,6 +281,9 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
+        firstFrameReadySent = false
+        presentationProgram = ShaderCompiler.buildProgram(PRESENT_VERTEX_SHADER, PRESENT_FRAGMENT_SHADER)
+        presentationTextureLoc = if (presentationProgram != 0) GLES30.glGetUniformLocation(presentationProgram, "uScene") else -1
 
         Presets.ALL.forEachIndexed { idx, preset ->
             val prog = ShaderCompiler.buildProgram(Presets.VERTEX_SHADER, preset.fragmentShader)
@@ -376,12 +410,124 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
-        GLES30.glViewport(0, 0, w, h)
-        width = w.toFloat()
-        height = h.toFloat()
+        surfaceWidth = w.coerceAtLeast(1)
+        surfaceHeight = h.coerceAtLeast(1)
+        configureOffscreenTarget()
+    }
+
+    private fun configureOffscreenTarget() {
+        offscreenReady = false
+        if (offscreenFramebuffer != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(offscreenFramebuffer), 0)
+        if (offscreenColorTexture != 0) GLES30.glDeleteTextures(1, intArrayOf(offscreenColorTexture), 0)
+        if (offscreenDepthBuffer != 0) GLES30.glDeleteRenderbuffers(1, intArrayOf(offscreenDepthBuffer), 0)
+        offscreenFramebuffer = 0
+        offscreenColorTexture = 0
+        offscreenDepthBuffer = 0
+
+        val scale = minOf(
+            1f,
+            MAX_RENDER_WIDTH.toFloat() / surfaceWidth.toFloat(),
+            MAX_RENDER_HEIGHT.toFloat() / surfaceHeight.toFloat()
+        )
+        renderWidth = (surfaceWidth * scale).toInt().coerceAtLeast(1)
+        renderHeight = (surfaceHeight * scale).toInt().coerceAtLeast(1)
+        width = renderWidth.toFloat()
+        height = renderHeight.toFloat()
+
+        if (renderWidth < surfaceWidth || renderHeight < surfaceHeight) {
+            val textures = IntArray(1)
+            GLES30.glGenTextures(1, textures, 0)
+            offscreenColorTexture = textures[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, offscreenColorTexture)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexImage2D(
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA,
+                renderWidth, renderHeight, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+            )
+
+            val renderbuffers = IntArray(1)
+            GLES30.glGenRenderbuffers(1, renderbuffers, 0)
+            offscreenDepthBuffer = renderbuffers[0]
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, offscreenDepthBuffer)
+            GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT16, renderWidth, renderHeight)
+
+            val framebuffers = IntArray(1)
+            GLES30.glGenFramebuffers(1, framebuffers, 0)
+            offscreenFramebuffer = framebuffers[0]
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, offscreenFramebuffer)
+            GLES30.glFramebufferTexture2D(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, offscreenColorTexture, 0
+            )
+            GLES30.glFramebufferRenderbuffer(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+                GLES30.GL_RENDERBUFFER, offscreenDepthBuffer
+            )
+            offscreenReady = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE
+
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, 0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+
+            if (!offscreenReady) {
+                GLES30.glDeleteFramebuffers(1, intArrayOf(offscreenFramebuffer), 0)
+                GLES30.glDeleteTextures(1, intArrayOf(offscreenColorTexture), 0)
+                GLES30.glDeleteRenderbuffers(1, intArrayOf(offscreenDepthBuffer), 0)
+                offscreenFramebuffer = 0
+                offscreenColorTexture = 0
+                offscreenDepthBuffer = 0
+                renderWidth = surfaceWidth
+                renderHeight = surfaceHeight
+                width = renderWidth.toFloat()
+                height = renderHeight.toFloat()
+            }
+        }
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+    }
+
+    private fun presentFrame() {
+        if (offscreenReady && presentationProgram != 0 && offscreenColorTexture != 0) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(true)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            GLES30.glUseProgram(presentationProgram)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, offscreenColorTexture)
+            if (presentationTextureLoc >= 0) GLES30.glUniform1i(presentationTextureLoc, 0)
+            GLES30.glEnableVertexAttribArray(0)
+            GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, quadVertices)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+            GLES30.glDisableVertexAttribArray(0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        }
+
+        if (!firstFrameReadySent) {
+            firstFrameReadySent = true
+            onFirstFrameReady?.invoke()
+        }
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        if (offscreenReady) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, offscreenFramebuffer)
+            GLES30.glViewport(0, 0, renderWidth, renderHeight)
+        } else {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        }
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glDepthMask(true)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
         val now = System.nanoTime()
         val dt = ((now - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
         lastFrameNs = now
@@ -476,17 +622,20 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
                 beat = beat,
                 palette = palette
             )
+            presentFrame()
             return
         }
         val program = programs[presetIdx]
-        if (program == 0) return
+        if (program == 0) {
+            presentFrame()
+            return
+        }
 
-        // Always re-enable depth write before clearing color + depth buffers
+        // Establish the background-pass state. The color/depth buffers were cleared at frame start.
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glDisable(GLES30.GL_BLEND)
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         // Compute Stardust Warp hero chase camera once so background starfield & 3D mesh align 1:1
         val isStardust = (presetIdx == STARDUST_PRESET_INDEX)
@@ -699,7 +848,10 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         }
 
         // 1. Fullscreen background shader pass (no depth writes!)
-        val u = programUniforms[presetIdx] ?: return
+        val u = programUniforms[presetIdx] ?: run {
+            presentFrame()
+            return
+        }
         GLES30.glDepthMask(false)
         GLES30.glUseProgram(program)
 
@@ -774,6 +926,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
                 shipPhase, shipFlowTime, shipBass, shipMid, shipHigh, shipBeat, palette
             )
         }
+        presentFrame()
     }
 
     private fun renderStardustShip(
