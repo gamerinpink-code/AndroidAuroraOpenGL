@@ -576,67 +576,6 @@ object Presets {
             return surface;
         }
 
-        float stationBox(vec2 p, vec2 halfSize, float radius) {
-            vec2 q = abs(p) - halfSize + radius;
-            return 1.0 - smoothstep(0.0, 0.025, length(max(q, 0.0)) - radius);
-        }
-
-        vec3 distantStation(vec3 rd, vec3 centre, float scale, float phase) {
-            float facing = dot(rd, centre);
-            if (facing < 0.0) return vec3(0.0);
-            vec3 right = normalize(cross(centre, vec3(0.0, 1.0, 0.01)));
-            vec3 up = normalize(cross(right, centre));
-            vec2 p = vec2(dot(rd, right), dot(rd, up)) / max(facing, 0.001) / scale;
-            // A DS9-inspired orbital complex: heavy annular habitat, radial docking
-            // pylons and a dense central operations core. Deliberately matte, not neon.
-            p.y *= 1.18;
-            float r = length(p);
-            float outer = 1.0 - smoothstep(0.93, 0.98, r);
-            float inner = 1.0 - smoothstep(0.53, 0.58, r);
-            float annulus = outer * inner;
-            float outerRim = (1.0 - smoothstep(0.018, 0.038, abs(r - 0.94)));
-            float innerRim = (1.0 - smoothstep(0.018, 0.040, abs(r - 0.56)));
-            float hub = 1.0 - smoothstep(0.27, 0.31, length(p));
-            float coreDeck = stationBox(p, vec2(0.27, 0.19), 0.07);
-            float coreTower = stationBox(p - vec2(0.0, 0.12), vec2(0.12, 0.22), 0.045);
-            float arms = 0.0;
-            float armCaps = 0.0;
-            for (int k = 0; k < 6; k++) {
-                float angle = float(k) * 1.04719755 + 0.12;
-                vec2 axis = vec2(cos(angle), sin(angle));
-                float along = dot(p, axis);
-                float across = abs(dot(p, vec2(-axis.y, axis.x)));
-                float arm = (1.0 - smoothstep(0.045, 0.075, across))
-                    * smoothstep(0.20, 0.27, along) * (1.0 - smoothstep(0.76, 0.84, along));
-                arms = max(arms, arm);
-                armCaps = max(armCaps, stationBox(p - axis * 0.79, vec2(0.095, 0.105), 0.035));
-            }
-            float crossBracing = 0.0;
-            for (int k = 0; k < 6; k++) {
-                float angle = float(k) * 1.04719755 + 0.12;
-                vec2 axis = vec2(cos(angle), sin(angle));
-                float along = dot(p, axis);
-                float across = abs(dot(p, vec2(-axis.y, axis.x)));
-                crossBracing = max(crossBracing,
-                    (1.0 - smoothstep(0.008, 0.018, across))
-                    * smoothstep(0.30, 0.38, along) * (1.0 - smoothstep(0.52, 0.60, along)));
-            }
-            float decks = annulus * (0.5 + 0.5 * clamp(p.y * 0.8 + 0.5, 0.0, 1.0));
-            float windows = (coreDeck + armCaps) * (0.18 + 0.10 * step(0.0, sin(atan(p.y,p.x) * 34.0 + phase * 0.04)));
-            vec3 shadowMetal = vec3(0.075, 0.105, 0.14);
-            vec3 hullMetal = vec3(0.24, 0.29, 0.33);
-            vec3 sunMetal = vec3(0.39, 0.43, 0.45);
-            vec3 result = vec3(0.0);
-            result += shadowMetal * (annulus + hub + arms + armCaps + coreDeck + coreTower);
-            result += hullMetal * (decks * 0.72 + arms * 0.55 + coreDeck * 0.35);
-            result += sunMetal * (outerRim * 0.34 + innerRim * 0.22 + hub * 0.20);
-            result += vec3(0.10, 0.16, 0.19) * crossBracing * 0.8;
-            result += vec3(0.18, 0.48, 0.55) * windows;
-            float silhouette = max(max(annulus, hub), max(max(arms, armCaps), max(coreDeck, coreTower)));
-            silhouette = max(silhouette, crossBracing * 0.72);
-            return result * silhouette * (1.0 - smoothstep(1.12, 1.28, r));
-        }
-
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
             vec3 rd = normalize(uCamRight * uv.x + uCamUp * uv.y + uCamFwd * uFovScale);
@@ -673,15 +612,10 @@ object Presets {
             vec2 radialDir = (rad > 0.0001) ? (tunnelPlane / rad) : vec2(0.0, 1.0);
             vec2 tangDir = vec2(-radialDir.y, radialDir.x);
 
-            // Distant worlds and a quiet Federation deep-space outpost sit beyond the warp stream.
-            // They are projected in camera space, so they remain massive and stable during warp.
-            // Keep all landmarks comfortably inside the visible camera frustum on portrait
-            // and landscape displays. The previous offsets pushed the station off-screen.
-            // Fixed camera-space landmarks: their directions never inherit warp flow.
-            // Keep their positions and surface maps independent of audio phase.
+            // Distant worlds sit beyond the warp stream, projected in camera space
+            // so they remain stable during warp.
             vec3 planetA = normalize(uCamFwd + uCamRight * 0.34 + uCamUp * 0.16);
             vec3 planetB = normalize(uCamFwd - uCamRight * 0.52 - uCamUp * 0.22);
-            vec3 stationDir = normalize(uCamFwd + uCamRight * 0.43 - uCamUp * 0.22);
             // A tiny camera-space shear makes distant worlds react to warp without
             // changing their depth or appreciably changing their apparent size.
             vec3 landmarkRd = normalize(rd
@@ -689,7 +623,6 @@ object Presets {
                 + uWarpUp * (dot(rd, uWarpFwd) * surgeC * 0.006));
             col += planetSurface(landmarkRd, planetA, 0.108, vec3(0.025,0.12,0.22), vec3(0.16,0.50,0.54), 0.0) * 0.88;
             col += planetSurface(landmarkRd, planetB, 0.073, vec3(0.19,0.075,0.028), vec3(0.68,0.34,0.12), 0.0) * 0.78;
-            col += distantStation(rd, stationDir, 0.070, uPhase) * 1.05;
 
             // Broad, layered nebula clouds. The central flight lane stays readable.
             // Low-frequency, softly blended cloud volumes avoid the angular cellular
