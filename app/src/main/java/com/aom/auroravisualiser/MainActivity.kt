@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
     private var splashResumeTickMs = 0L
     private var splashActiveElapsedMs = 0L
     private var splashMinAfterPermMs = 0L
+    @Volatile private var rendererFirstFrameReady = false
 
     private val splashDurationMs = 2650L
     private val splashPostPermHoldMs = 1250L
@@ -235,8 +236,14 @@ class MainActivity : AppCompatActivity() {
 
         audioEngine = AudioEngine()
         glView = AuroraGLSurfaceView(this, audioEngine).apply {
-            // Warm up shaders with a single frame behind the splash, then stay idle until fade-out
+            // Render one prepared frame behind the startup sequence, then animate continuously.
             renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        }
+        glView.renderer.onFirstFrameReady = {
+            mainHandler.post {
+                rendererFirstFrameReady = true
+                scheduleSplashDismissIfReady()
+            }
         }
         lastInputWasTouch = !isTelevisionDevice()
         setupTouchControls()
@@ -400,6 +407,7 @@ class MainActivity : AppCompatActivity() {
         // Lightweight OLED AoM Splash Screen (pure #000000 background + ring + pre-baked glow)
         splashOverlay = SplashOverlayView(this).apply {
             alpha = 1f
+            visibility = View.INVISIBLE
             setProgressTarget(splashDurationMs / 1000f)
             setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -884,16 +892,21 @@ class MainActivity : AppCompatActivity() {
 
         splashPostPermMode = true
         splashMinAfterPermMs = splashActiveElapsedMs
+        splashOverlay.alpha = 1f
+        splashOverlay.scaleX = 1f
+        splashOverlay.scaleY = 1f
+        splashOverlay.visibility = View.VISIBLE
         splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
 
         if (isActivityResumed && !splashDone) {
+            if (splashResumeTickMs == 0L) splashResumeTickMs = SystemClock.elapsedRealtime()
             splashOverlay.startAnimation()
             scheduleSplashDismissIfReady()
         }
     }
 
     private fun scheduleSplashDismissIfReady() {
-        if (splashDone || splashDismissing || permissionDialogActive || waitingForNotifSettings || !isActivityResumed) return
+        if (splashDone || splashDismissing || permissionDialogActive || waitingForNotifSettings || !isActivityResumed || !rendererFirstFrameReady || !splashPostPermMode) return
         if (splashResumeImmediate) {
             splashResumeImmediate = false
             dismissSplash(quick = true)
@@ -914,8 +927,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun dismissSplash(quick: Boolean) {
         if (splashDone || splashDismissing || !::splashOverlay.isInitialized) return
-        if (!isActivityResumed) {
-            splashResumeImmediate = true
+        if (!isActivityResumed || !rendererFirstFrameReady || !splashPostPermMode) {
+            splashResumeImmediate = quick
             return
         }
         splashDismissing = true
@@ -1165,6 +1178,8 @@ class MainActivity : AppCompatActivity() {
                 notifSettingsLaunchScheduled = true
                 mainHandler.removeCallbacks(notifPromptRunnable)
                 mainHandler.postDelayed(notifPromptRunnable, 1000L)
+            } else {
+                completePermissionsAndHoldSplash()
             }
         } else {
             permissionDialogActive = true
@@ -1475,7 +1490,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             "D-PAD  ◀ ▶  PRESET   •   ▲ ▼  COLOUR   •   HOLD  OK  AUTO"
         }
-        return "STARDUST WARP   /   $pName   •   $cName   •   GAIN $gainStr   •   AUTO " +
+        return "AURORA VISUALISER   /   $pName   •   $cName   •   GAIN $gainStr   •   AUTO " +
             (if (slideshowEnabled) "ON" else "OFF") + "\n$controlsHint"
     }
 
@@ -1506,6 +1521,7 @@ class MainActivity : AppCompatActivity() {
         hideSystemBars()
         isActivityResumed = true
         glView.onResume()
+        glView.requestRender()
 
         if (hasRecordAudioPermission()) {
             audioEngine.start()
@@ -1530,11 +1546,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            if (!permissionDialogActive && !waitingForNotifSettings) {
-                splashResumeTickMs = SystemClock.elapsedRealtime()
+            if (splashPostPermMode && !permissionDialogActive && !waitingForNotifSettings) {
+                if (splashResumeTickMs == 0L) splashResumeTickMs = SystemClock.elapsedRealtime()
+                splashOverlay.visibility = View.VISIBLE
+                splashOverlay.startAnimation()
+                scheduleSplashDismissIfReady()
             }
-            splashOverlay.startAnimation()
-            scheduleSplashDismissIfReady()
         }
 
         if (slideshowEnabled) {
