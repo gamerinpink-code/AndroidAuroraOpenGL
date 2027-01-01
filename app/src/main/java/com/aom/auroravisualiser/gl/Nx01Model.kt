@@ -361,14 +361,17 @@ class Nx01Model(private val context: Context) {
 
                 if (uMaterialId == 0) {
                     vec3 texColor = texture(uAlbedoMap, vUv).rgb;
-                    // Soften the tile contrast while retaining the supplied hull plating detail.
-                    // Preserve the authored hull colour and panel contrast. The previous
-                    // cool-grey blend washed the plating towards a uniform toy-like finish.
-                    albedo = pow(max(texColor, vec3(0.0)), vec3(2.2));
+                    // Grade the authored hull map for a painted, off-white Starfleet finish.
+                    // The source texture is intentionally light; a restrained neutral tint
+                    // keeps it from clipping to featureless white under the scene lighting.
+                    vec3 hullLinear = pow(max(texColor, vec3(0.0)), vec3(2.2));
+                    albedo = clamp(hullLinear * vec3(0.78, 0.775, 0.76), 0.0, 1.0);
                     vec3 mrao = texture(uMraoMap, vUv).rgb;
-                    ao = mix(1.0, mrao.r, 0.38);
-                    roughness = clamp(mrao.g, 0.16, 0.96);
-                    metallic = clamp(mrao.b, 0.0, 1.0);
+                    // Let the authored AO contribute more to panel recesses, while
+                    // preventing tiny roughness values from producing a plastic clear-coat.
+                    ao = mix(1.0, mrao.r, 0.58);
+                    roughness = clamp(mrao.g, 0.28, 0.98);
+                    metallic = clamp(mrao.b, 0.0, 0.72);
 
                     vec3 dp1 = dFdx(vWorldPos);
                     vec3 dp2 = dFdy(vWorldPos);
@@ -396,8 +399,8 @@ class Nx01Model(private val context: Context) {
                 vec3 specular = (D * G * F) / max(4.0 * nDotV * max(nDotL, 0.001), 0.001);
 
                 vec3 kD = (1.0 - F) * (1.0 - metallic);
-                vec3 direct = (kD * albedo / PI + specular) * vec3(2.05, 2.12, 2.25) * nDotL;
-                vec3 sky = mix(vec3(0.055, 0.067, 0.090), vec3(0.20, 0.23, 0.28), N.y * 0.5 + 0.5);
+                vec3 direct = (kD * albedo / PI + specular) * vec3(1.62, 1.66, 1.74) * nDotL;
+                vec3 sky = mix(vec3(0.045, 0.052, 0.066), vec3(0.145, 0.16, 0.18), N.y * 0.5 + 0.5);
                 vec3 ambient = sky * albedo * ao * (1.0 - metallic * 0.32);
 
                 // A broad cool fill gives satin-titanium plates a soft studio reflection.
