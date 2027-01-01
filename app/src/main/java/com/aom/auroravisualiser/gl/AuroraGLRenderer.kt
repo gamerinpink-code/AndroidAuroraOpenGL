@@ -773,11 +773,14 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             warpUpX = shipModelMatrix[4]; warpUpY = shipModelMatrix[5]; warpUpZ = shipModelMatrix[6]
             warpFwdX = sfx; warpFwdY = sfy; warpFwdZ = sfz
 
-            // Dynamic orbiting chase camera swinging smoothly around the aft hemisphere
+            // Cinematic 360-degree orbit camera. The slow sweep carries the view
+            // from aft, around both sides, across the bow and back again. Because the
+            // background pass uses this same view/projection, planets and starfield
+            // pan naturally with the camera rather than sliding independently.
+            // Small harmonic offsets keep the movement organic instead of mechanical.
             val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
-            // Discovery's wide, flat saucer needs a higher aft-quarter camera to read
-            // clearly; keep its orbit gentle so the saucer face and both rings stay visible.
-            val camAz = 0.40f * sin(t * 0.16f + 0.4f) + 0.13f * cos(t * 0.29f)
+            val orbitSweep = t * 0.10f
+            val camAz = orbitSweep + 0.40f * sin(t * 0.16f + 0.4f) + 0.13f * cos(t * 0.29f)
             val camEl = 0.12f + 0.17f * sin(t * 0.19f + 1.0f) - 0.04f * sin(t * 0.08f)
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
             val camDist = (baseCamDist * if (isDiscoveryView) 0.88f else 0.94f) - 0.30f * sin(t * 0.26f) - shipBeat * 0.10f
