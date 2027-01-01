@@ -607,9 +607,14 @@ object Presets {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
             vec3 rd = normalize(uCamRight * uv.x + uCamUp * uv.y + uCamFwd * uFovScale);
             vec3 rdW = vec3(dot(rd, uWarpRight), dot(rd, uWarpUp), dot(rd, uWarpFwd));
-            // Bounded, sign-symmetric projection keeps the warp field continuous
-            // as the orbit camera crosses the ship's bow/side plane.
-            vec2 tunnelPlane = rdW.xy / max(abs(rdW.z), 0.34);
+            // Keep the warp tunnel in the ship's forward hemisphere only.
+            // Folding the rear hemisphere with abs(rdW.z) mirrors the starfield
+            // across the side plane during a 360-degree camera orbit, producing
+            // long horizontal streaks and broken-looking star trails. Use a signed
+            // perspective denominator and smoothly hand off to a restrained side/rear
+            // star view as the camera crosses the bow or stern.
+            float forwardView = smoothstep(0.18, 0.62, rdW.z);
+            vec2 tunnelPlane = rdW.xy / max(rdW.z, 0.34);
             float rad = length(tunnelPlane);
 
             float bassC = clamp(uBass, 0.0, 1.45);
@@ -624,14 +629,14 @@ object Presets {
             float haze = exp(-rad * 1.72);
             float hazeRidge = exp(-pow((rad - 0.24) * 3.1, 2.0));
             vec3 deepTint = mix(uPalette[0], uPalette[3], 0.30);
-            col += deepTint * haze * (0.018 + bassC * 0.012);
-            col += mix(uPalette[2], uPalette[1], 0.42) * hazeRidge * (0.025 + highC * 0.018);
+            col += deepTint * haze * (0.018 + bassC * 0.012) * forwardView;
+            col += mix(uPalette[2], uPalette[1], 0.42) * hazeRidge * (0.025 + highC * 0.018) * forwardView;
 
             vec3 coreWarpCol = mix(uPalette[1], vec3(0.92, 0.97, 1.0), 0.58);
             vec3 haloWarpCol = mix(uPalette[2], uPalette[3], 0.42);
             float innerCore = exp(-rad * mix(8.8, 5.0, clamp(flashC, 0.0, 1.0))) * (0.07 + bassC * 0.13 + beatC * 0.10 + flashC * 0.72);
             float outerHalo = exp(-rad * mix(3.0, 1.8, clamp(flashC, 0.0, 1.0))) * (0.025 + bassC * 0.045 + beatC * 0.035 + flashC * 0.24);
-            col += coreWarpCol * innerCore + haloWarpCol * outerHalo;
+            col += (coreWarpCol * innerCore + haloWarpCol * outerHalo) * forwardView;
 
             if (flashC > 0.02) {
                 float burstRing = exp(-pow((rad - 0.14 - flashC * 0.28) * 6.5, 2.0));
@@ -732,7 +737,7 @@ object Presets {
                     float hotCore = (1.0 - smoothstep(0.0, width * 0.34, dStreak)) * fade;
                     vec3 starTint = (rnd > 0.91) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.62));
                     float boost = (1.08 + highC * 0.42 + beatC * 0.36 + ringStarBoost * 0.26 + surgeC * 0.34) * depthBoost;
-                    col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost;
+                    col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost * forwardView;
                 }
             }
 
