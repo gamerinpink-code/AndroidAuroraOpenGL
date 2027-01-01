@@ -221,11 +221,11 @@ class MainActivity : AppCompatActivity() {
                 try {
                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 } catch (_: Exception) {
-                    completePermissionsAndHoldSplash()
+                    beginAudioPermissionStep()
                 }
             }
         } else if (!splashDone && waitingForNotifSettings) {
-            completePermissionsAndHoldSplash()
+            beginAudioPermissionStep()
         }
     }
 
@@ -892,21 +892,25 @@ class MainActivity : AppCompatActivity() {
     private fun handleFirstPermissionResolved() {
         permissionDialogActive = false
         pausedForPermission = false
-        if (shouldPromptNotificationAccess()) {
-            waitingForNotifSettings = true
-            pausedForNotifSettings = false
-            notifSettingsLaunched = false
+        completePermissionsAndHoldSplash()
+    }
 
-            // Keep the opaque startup curtain in place during the handover.
-            // Do not replace it with an intermediate splash/waiting frame.
-            if (isActivityResumed && !notifSettingsLaunchScheduled) {
-                notifSettingsLaunchScheduled = true
-                mainHandler.removeCallbacks(notifPromptRunnable)
-                // Launch the Android Notification Access screen immediately.
-                notifPromptRunnable.run()
-            }
-        } else {
+    // The startup sequence asks for Notification Access first, then the
+    // microphone runtime permission after Android Settings returns.
+    private fun beginAudioPermissionStep() {
+        waitingForNotifSettings = false
+        pausedForNotifSettings = false
+        notifSettingsLaunched = false
+        notifSettingsLaunchScheduled = false
+        mainHandler.removeCallbacks(notifPromptRunnable)
+
+        if (hasRecordAudioPermission()) {
+            audioEngine.start()
             completePermissionsAndHoldSplash()
+        } else if (!permissionDialogActive) {
+            permissionDialogActive = true
+            splashOverlay.showWaitingHeroFrame(progress = 0.32f)
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
     }
 
@@ -1197,24 +1201,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensurePermissions() {
-        if (hasRecordAudioPermission()) {
-            permissionDialogActive = false
-            pausedForPermission = false
-            audioEngine.start()
-            if (shouldPromptNotificationAccess()) {
-                waitingForNotifSettings = true
-                pausedForNotifSettings = false
-                notifSettingsLaunched = false
-                notifSettingsLaunchScheduled = true
-                mainHandler.removeCallbacks(notifPromptRunnable)
-                mainHandler.post(notifPromptRunnable)
-            } else {
-                completePermissionsAndHoldSplash()
-            }
+        if (shouldPromptNotificationAccess()) {
+            waitingForNotifSettings = true
+            pausedForNotifSettings = false
+            notifSettingsLaunched = false
+            notifSettingsLaunchScheduled = true
+            mainHandler.removeCallbacks(notifPromptRunnable)
+            mainHandler.post(notifPromptRunnable)
         } else {
-            permissionDialogActive = true
-            splashOverlay.showWaitingHeroFrame(progress = 0.32f)
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+            beginAudioPermissionStep()
         }
     }
 
@@ -1306,7 +1301,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 handleFirstPermissionResolved()
             } else if (waitingForNotifSettings && pausedForNotifSettings) {
-                completePermissionsAndHoldSplash()
+                beginAudioPermissionStep()
             }
         }
     }
@@ -1568,7 +1563,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             if (waitingForNotifSettings) {
                 if (pausedForNotifSettings || notifSettingsLaunched || !shouldPromptNotificationAccess()) {
-                    completePermissionsAndHoldSplash()
+                    beginAudioPermissionStep()
                 } else if (!notifSettingsLaunchScheduled) {
                     notifSettingsLaunchScheduled = true
                     mainHandler.removeCallbacks(notifPromptRunnable)
