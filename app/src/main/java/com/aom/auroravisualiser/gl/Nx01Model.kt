@@ -368,13 +368,16 @@ class Nx01Model(private val context: Context) {
                     // The source texture is intentionally light; a restrained neutral tint
                     // keeps it from clipping to featureless white under the scene lighting.
                     vec3 hullLinear = pow(max(texColor, vec3(0.0)), vec3(2.2));
-                    // Keep each authored hull region neutral; its own base colour supplies
-                    // subtle panel contrast while all three retain the Aztec surface maps.
-                    albedo = clamp(hullLinear * uBaseColor.rgb * vec3(0.92, 0.94, 0.97), 0.0, 1.0);
+                    // Add a restrained contrast curve to reveal the authored Aztec
+                    // plating and panel boundaries at normal viewing distance.
+                    vec3 hullDetail = clamp((hullLinear - vec3(0.40)) * 1.24 + vec3(0.40), 0.0, 1.0);
+                    hullLinear = mix(hullLinear, hullDetail, 0.72);
+                    // Keep the three hull regions neutral while preserving the finer
+                    // tonal variation in the source titanium texture.
+                    albedo = clamp(hullLinear * uBaseColor.rgb * vec3(0.96, 0.97, 0.99), 0.0, 1.0);
                     vec3 mrao = texture(uMraoMap, vUv).rgb;
-                    // Let the authored AO contribute more to panel recesses, while
-                    // preventing tiny roughness values from producing a plastic clear-coat.
-                    ao = mix(1.0, mrao.r, 0.58);
+                    // Slightly deepen recessed panel seams without crushing the hull.
+                    ao = mix(1.0, mrao.r, 0.68);
                     roughness = clamp(mrao.g, 0.28, 0.98);
                     metallic = clamp(mrao.b * uMetallic, 0.0, 0.68);
 
