@@ -1412,6 +1412,11 @@ class MainActivity : AppCompatActivity() {
                 shipClass = spec.shipClass.uppercase(Locale.US)
             )
             fleetIdentityLabel.alpha = 1f
+            // Entering Stardust Warp can happen while the control panel is open,
+            // where the normal banner is intentionally suppressed. Still arm the
+            // identity HUD's own timeout so the ship card never stays pinned onscreen.
+            mainHandler.removeCallbacks(hudHideRunnable)
+            mainHandler.postDelayed(hudHideRunnable, hudHoldMs)
         }
     }
 
