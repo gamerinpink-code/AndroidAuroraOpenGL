@@ -542,42 +542,53 @@ object Presets {
 
         vec3 planetSurface(vec3 rd, vec3 centre, float radius, vec3 landA, vec3 landB, float phase) {
             float facing = dot(rd, centre);
-            float angular = acos(clamp(facing, -1.0, 1.0));
-            float edge = radius * 0.985;
-            if (angular > radius * 1.18) return vec3(0.0);
+            // Cheap angular rejection avoids acos for virtually every background pixel.
+            float outerCos = cos(radius * 1.10);
+            if (facing < outerCos) return vec3(0.0);
+
             vec3 tangent = normalize(cross(centre, vec3(0.0, 1.0, 0.013)));
-            if (length(tangent) < 0.01) tangent = normalize(cross(centre, vec3(1.0, 0.0, 0.0)));
+            if (dot(tangent, tangent) < 0.01) tangent = normalize(cross(centre, vec3(1.0, 0.0, 0.0)));
             vec3 bitangent = normalize(cross(centre, tangent));
-            float denom = max(facing, 0.001);
-            vec2 local = vec2(dot(rd, tangent), dot(rd, bitangent)) / denom;
+            vec2 local = vec2(dot(rd, tangent), dot(rd, bitangent)) / max(facing, 0.001);
             vec2 p = local / max(tan(radius), 0.001);
-            float r = length(p);
-            if (r > 1.0) {
-                float atmosphere = exp(-pow((angular / radius - 1.0) * 8.0, 2.0));
-                return mix(landA, vec3(0.22, 0.62, 1.0), 0.55) * atmosphere * 0.20;
+            float r2 = dot(p, p);
+            if (r2 > 1.0) {
+                float angular = acos(clamp(facing, -1.0, 1.0));
+                float shell = 1.0 - smoothstep(radius * 0.985, radius * 1.10, angular);
+                float limb = exp(-pow((angular / radius - 1.0) * 7.0, 2.0));
+                return vec3(0.12, 0.38, 0.78) * shell * limb * 0.22;
             }
-            float z = sqrt(max(1.0 - dot(p,p), 0.0));
+
+            float z = sqrt(max(1.0 - r2, 0.0));
             vec3 normal = normalize(tangent * p.x + bitangent * p.y + centre * z);
             vec3 lightDir = normalize(vec3(-0.52, 0.42, 0.74));
-            float diffuse = max(dot(normal, lightDir), 0.0);
-            float terminator = smoothstep(-0.22, 0.32, dot(normal, lightDir));
-            // The world surfaces are fixed in space. Audio and warp phase must not
-            // scroll their continents or clouds, otherwise they appear to escort the ship.
-            vec2 terrain = p * 2.05;
+            float ndl = dot(normal, lightDir);
+            float diffuse = max(ndl, 0.0);
+            float daySide = smoothstep(-0.18, 0.22, ndl);
+
+            // Two low-cost, broad fields create coherent continents and soft cloud
+            // bands. The old three-octave stack made the tiny worlds look mottled.
+            vec2 terrain = p * 1.75;
             float broad = nebulaNoise(vec3(terrain, 2.7));
-            float detail = nebulaNoise(vec3(terrain * 1.85 + 11.3, 7.1));
-            float clouds = nebulaNoise(vec3(terrain * 2.55 - 4.8, 13.2));
-            float continentField = broad * 0.78 + detail * 0.22;
-            float continents = smoothstep(0.37, 0.67, continentField);
-            float cloudField = smoothstep(0.48, 0.76, clouds * 0.58 + detail * 0.42);
-            vec3 surface = mix(landA * 0.78, landB * 1.12, continents);
-            surface = mix(surface, vec3(0.48, 0.68, 0.76), cloudField * 0.15);
-            surface *= 0.20 + diffuse * 0.95;
-            surface += vec3(0.18, 0.52, 0.95) * pow(1.0 - z, 3.0) * 0.34;
-            float nightLights = pow(max(clouds * (1.0 - terminator), 0.0), 7.0);
-            surface += vec3(0.16, 0.68, 1.0) * nightLights * 0.24;
-            float atmosphere = pow(max(1.0 - z, 0.0), 2.0);
-            surface += vec3(0.12, 0.48, 1.0) * atmosphere * 0.32;
+            float detail = nebulaNoise(vec3(terrain * 1.65 + 11.3, 7.1));
+            float landField = broad * 0.82 + detail * 0.18;
+            float continents = smoothstep(0.43, 0.62, landField);
+            float cloudField = smoothstep(0.62, 0.79, detail * 0.72 + broad * 0.28);
+
+            vec3 surface = mix(landA * 0.82, landB * 1.04, continents);
+            surface = mix(surface, vec3(0.66, 0.76, 0.80), cloudField * 0.10);
+            // A restrained ambient floor and broad terminator keep the sphere round.
+            surface *= 0.10 + diffuse * 0.98;
+            surface *= mix(0.34, 1.0, daySide);
+
+            vec3 halfVector = normalize(lightDir + normalize(vec3(0.0, 0.0, 1.0)));
+            float softSpec = pow(max(dot(normal, halfVector), 0.0), 20.0) * 0.08;
+            surface += vec3(0.50, 0.70, 0.90) * softSpec * daySide;
+
+            float limb = pow(max(1.0 - z, 0.0), 2.4);
+            surface += vec3(0.10, 0.34, 0.68) * limb * 0.22;
+            float diskAA = 1.0 - smoothstep(0.985, 1.015, sqrt(r2));
+            surface *= diskAA;
             return surface;
         }
 
