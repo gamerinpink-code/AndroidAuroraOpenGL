@@ -607,7 +607,9 @@ object Presets {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
             vec3 rd = normalize(uCamRight * uv.x + uCamUp * uv.y + uCamFwd * uFovScale);
             vec3 rdW = vec3(dot(rd, uWarpRight), dot(rd, uWarpUp), dot(rd, uWarpFwd));
-            vec2 tunnelPlane = rdW.xy / max(rdW.z, 0.24);
+            // Bounded, sign-symmetric projection keeps the warp field continuous
+            // as the orbit camera crosses the ship's bow/side plane.
+            vec2 tunnelPlane = rdW.xy / max(abs(rdW.z), 0.34);
             float rad = length(tunnelPlane);
 
             float bassC = clamp(uBass, 0.0, 1.45);
@@ -641,8 +643,10 @@ object Presets {
 
             // Distant worlds sit beyond the warp stream, projected in camera space
             // so they remain stable during warp.
-            vec3 planetA = normalize(uCamFwd + uCamRight * 0.34 + uCamUp * 0.16);
-            vec3 planetB = normalize(uCamFwd - uCamRight * 0.52 - uCamUp * 0.22);
+            // Distant planets are fixed in world space so they pan naturally
+            // across the viewport as the camera circles the ship.
+            vec3 planetA = normalize(vec3(0.34, 0.16, 0.93));
+            vec3 planetB = normalize(vec3(-0.46, -0.20, 0.86));
             // A tiny camera-space shear makes distant worlds react to warp without
             // changing their depth or appreciably changing their apparent size.
             vec3 landmarkRd = normalize(rd
