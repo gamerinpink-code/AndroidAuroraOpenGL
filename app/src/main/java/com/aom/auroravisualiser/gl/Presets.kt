@@ -685,17 +685,19 @@ object Presets {
             col += distantStation(rd, stationDir, 0.070, uPhase) * 1.05;
 
             // Broad, layered nebula clouds. The central flight lane stays readable.
-            vec3 nebulaCoord = rd * 4.2;
-            float nebulaA = nebulaNoise(nebulaCoord * 1.15 + vec3(2.1, 0.0, 4.7));
-            float nebulaB = nebulaNoise(nebulaCoord * 2.25 + vec3(7.4, 3.2, 1.8));
-            float nebulaC = nebulaNoise(nebulaCoord * 4.1 + vec3(1.3, 8.1, 5.2));
-            float nebulaShape = nebulaA * 0.56 + nebulaB * 0.29 + nebulaC * 0.15;
-            float nebulaCloud = smoothstep(0.39, 0.68, nebulaShape);
-            float nebulaMask = (1.0 - smoothstep(0.18, 0.88, rad)) * nebulaCloud;
-            vec3 nebulaTint = mix(vec3(0.055,0.16,0.48), vec3(0.38,0.075,0.58), smoothstep(0.45,0.73,nebulaB));
-            float nebulaFilament = smoothstep(0.52, 0.76, nebulaC) * nebulaMask;
-            col += nebulaTint * nebulaMask * (0.24 + bassC * 0.045 + beatC * 0.035);
-            col += mix(vec3(0.12,0.28,0.68), vec3(0.58,0.16,0.72), nebulaB) * nebulaFilament * 0.10;
+            // Low-frequency, softly blended cloud volumes avoid the angular cellular
+            // edges produced by the previous high-frequency value-noise stack.
+            vec3 nebulaCoord = rd * 2.8;
+            float nebulaA = nebulaNoise(nebulaCoord * 0.92 + vec3(2.1, 0.0, 4.7));
+            float nebulaB = nebulaNoise(nebulaCoord * 1.48 + vec3(7.4, 3.2, 1.8));
+            float nebulaC = nebulaNoise(nebulaCoord * 2.25 + vec3(1.3, 8.1, 5.2));
+            float nebulaShape = nebulaA * 0.72 + nebulaB * 0.23 + nebulaC * 0.05;
+            float nebulaCloud = smoothstep(0.31, 0.76, nebulaShape);
+            float nebulaMask = (1.0 - smoothstep(0.12, 0.96, rad)) * nebulaCloud;
+            vec3 nebulaTint = mix(vec3(0.045,0.12,0.36), vec3(0.30,0.065,0.48), smoothstep(0.40,0.76,nebulaB));
+            float nebulaFilament = smoothstep(0.60, 0.86, nebulaC) * nebulaMask;
+            col += nebulaTint * nebulaMask * (0.20 + bassC * 0.035 + beatC * 0.025);
+            col += mix(vec3(0.10,0.22,0.52), vec3(0.42,0.12,0.58), nebulaB) * nebulaFilament * 0.045;
 
             // Fine distant pinpricks remain visible between the larger warp streaks.
             vec2 dustSpace = tunnelPlane * 62.0 + vec2(7.1, uStarFlowPhase * 3.0);
