@@ -1251,8 +1251,10 @@ class StarshipMesh {
         uploadTrails(
             sb,
             listOf(
-                TrailSpec(Vec3(0.347f, 0.084f, -0.744f), 0.012f, 0.92f, 1.18f, 0.48f, 14.0f, 0f),
-                TrailSpec(Vec3(-0.347f, 0.084f, -0.744f), 0.012f, 0.92f, 1.18f, 0.48f, 14.0f, 0f)
+                // Compact, near-nozzle plasma wakes aligned with the ship's aft axis.
+                // The earlier ribbons were too long and needle-thin at the NX-01 render scale.
+                TrailSpec(Vec3(0.347f, 0.084f, -0.744f), 0.018f, 0.58f, 0.56f, 0.82f, 12.0f, 0f),
+                TrailSpec(Vec3(-0.347f, 0.084f, -0.744f), 0.018f, 0.58f, 0.56f, 0.82f, 12.0f, 0f)
             )
         )
         uploadBeacons(
