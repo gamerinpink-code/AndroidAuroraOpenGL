@@ -41,7 +41,7 @@ class DiscoveryModel(private val context: Context) {
     private var baseSamplerLoc = -1; private var normalSamplerLoc = -1
     private var ormSamplerLoc = -1; private var emissiveSamplerLoc = -1
     private var hasBaseLoc = -1; private var hasNormalLoc = -1; private var hasOrmLoc = -1; private var hasEmissiveLoc = -1
-    private var timeLoc = -1; private var sporeLoc = -1
+    private var timeLoc = -1; private var sporeLoc = -1; private var shipOpacityLoc = -1
 
     fun init() {
         runCatching {
@@ -106,6 +106,7 @@ class DiscoveryModel(private val context: Context) {
             hasEmissiveLoc=GLES30.glGetUniformLocation(program,"uHasEmissive")
             timeLoc=GLES30.glGetUniformLocation(program,"uTime")
             sporeLoc=GLES30.glGetUniformLocation(program,"uSpore")
+            shipOpacityLoc=GLES30.glGetUniformLocation(program,"uShipOpacity")
             val counts = JSONObject(json).getJSONObject("textureCounts")
             baseTextures = loadTextureSet("base",counts.optInt("base",0))
             normalTextures = loadTextureSet("normal",counts.optInt("normal",0))
@@ -160,7 +161,7 @@ class DiscoveryModel(private val context: Context) {
         return ids
     }
 
-    fun draw(viewProj: FloatArray, baseModel: FloatArray, cameraX: Float, cameraY: Float, cameraZ: Float, flowTime: Float, sporeAmount: Float = 0f, shipSpinDegrees: Float = 0f) {
+    fun draw(viewProj: FloatArray, baseModel: FloatArray, cameraX: Float, cameraY: Float, cameraZ: Float, flowTime: Float, sporeAmount: Float = 0f, shipSpinDegrees: Float = 0f, shipOpacity: Float = 1f) {
         if (!ready) return
         // GLB contains deliberately open-sided hull sheets and ventral detail.
         // Render both sides so the underside does not vanish under global back-face culling.
@@ -175,6 +176,7 @@ class DiscoveryModel(private val context: Context) {
         GLES30.glUniform3f(camLoc,cameraX,cameraY,cameraZ)
         GLES30.glUniform1f(timeLoc,flowTime)
         GLES30.glUniform1f(sporeLoc,sporeAmount.coerceIn(0f,1f))
+        GLES30.glUniform1f(shipOpacityLoc,shipOpacity.coerceIn(0f,1f))
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vbo)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER,ibo)
@@ -256,6 +258,7 @@ uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform float uTime;
 uniform float uSpore;
+uniform float uShipOpacity;
 out float vAlpha;
 out vec3 vColor;
 void main() {
@@ -415,7 +418,7 @@ void main(){
     lighting+=vec3(0.035,0.20,0.72)*uSpore*(0.12+0.16*wave);
     lighting=lighting/(vec3(1.0)+lighting*0.20);
     vec3 outColor=linearToSrgb(lighting);
-    float hullAlpha=1.0-smoothstep(0.68,0.98,uSpore);
+    float hullAlpha=uShipOpacity;
     fragColor=vec4(outColor,uColor.a*hullAlpha);
 }
 """
