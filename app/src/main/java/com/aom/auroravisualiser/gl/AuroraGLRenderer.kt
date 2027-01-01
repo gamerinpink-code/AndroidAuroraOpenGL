@@ -281,6 +281,10 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
+        offscreenFramebuffer = 0
+        offscreenColorTexture = 0
+        offscreenDepthBuffer = 0
+        offscreenReady = false
         firstFrameReadySent = false
         presentationProgram = ShaderCompiler.buildProgram(PRESENT_VERTEX_SHADER, PRESENT_FRAGMENT_SHADER)
         presentationTextureLoc = if (presentationProgram != 0) GLES30.glGetUniformLocation(presentationProgram, "uScene") else -1
@@ -434,7 +438,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         width = renderWidth.toFloat()
         height = renderHeight.toFloat()
 
-        if (renderWidth < surfaceWidth || renderHeight < surfaceHeight) {
+        if ((renderWidth < surfaceWidth || renderHeight < surfaceHeight) && presentationProgram != 0) {
             val textures = IntArray(1)
             GLES30.glGenTextures(1, textures, 0)
             offscreenColorTexture = textures[0]
