@@ -566,27 +566,38 @@ object Presets {
             float diffuse = max(ndl, 0.0);
             float daySide = smoothstep(-0.18, 0.22, ndl);
 
-            // Two low-cost, broad fields create coherent continents and soft cloud
-            // bands. The old three-octave stack made the tiny worlds look mottled.
-            vec2 terrain = p * 1.75;
-            float broad = nebulaNoise(vec3(terrain, 2.7));
-            float detail = nebulaNoise(vec3(terrain * 1.65 + 11.3, 7.1));
-            float landField = broad * 0.82 + detail * 0.18;
-            float continents = smoothstep(0.43, 0.62, landField);
-            float cloudField = smoothstep(0.62, 0.79, detail * 0.72 + broad * 0.28);
+            // Sample noise on the actual unit sphere normal, not the flat screen-space
+            // disc. This makes continents wrap naturally around the globe with no
+            // stretched oval patches or obvious cellular mottling.
+            float continentalMass = nebulaNoise(normal * 2.8 + vec3(3.7, 8.1, 1.6));
+            float continentalDetail = nebulaNoise(normal * 5.2 + vec3(12.4, 2.3, 6.8));
+            float landField = continentalMass * 0.82 + continentalDetail * 0.18;
+            float continents = smoothstep(0.43, 0.61, landField);
 
-            vec3 surface = mix(landA * 0.82, landB * 1.04, continents);
-            surface = mix(surface, vec3(0.66, 0.76, 0.80), cloudField * 0.10);
-            // A restrained ambient floor and broad terminator keep the sphere round.
-            surface *= 0.10 + diffuse * 0.98;
-            surface *= mix(0.34, 1.0, daySide);
+            float cloudMass = nebulaNoise(normal * 4.6 + vec3(7.2, 15.1, 4.3));
+            float cloudDetail = nebulaNoise(normal * 8.0 + vec3(2.6, 9.4, 13.7));
+            float cloudField = smoothstep(0.68, 0.82, cloudMass * 0.78 + cloudDetail * 0.22);
 
+            vec3 ocean = landA * 0.90;
+            vec3 land = landB * 0.92;
+            vec3 surface = mix(ocean, land, continents);
+            // Fine relief is deliberately restrained at this viewing distance.
+            float relief = (continentalDetail - 0.5) * 0.055;
+            surface += vec3(relief * 0.35, relief * 0.55, relief * 0.42);
+            surface = mix(surface, vec3(0.78, 0.84, 0.88), cloudField * 0.24);
+
+            // Broad terminator and a small ocean glint give the sphere a readable,
+            // physically grounded light direction without the previous cyan halo.
+            surface *= 0.075 + diffuse * 1.02;
+            surface *= mix(0.24, 1.0, daySide);
+            float oceanMask = 1.0 - continents;
             vec3 halfVector = normalize(lightDir + normalize(vec3(0.0, 0.0, 1.0)));
-            float softSpec = pow(max(dot(normal, halfVector), 0.0), 20.0) * 0.08;
-            surface += vec3(0.50, 0.70, 0.90) * softSpec * daySide;
+            float specular = pow(max(dot(normal, halfVector), 0.0), 28.0);
+            surface += vec3(0.48, 0.64, 0.78) * specular * oceanMask * daySide * 0.12;
 
-            float limb = pow(max(1.0 - z, 0.0), 2.4);
-            surface += vec3(0.10, 0.34, 0.68) * limb * 0.22;
+            // Very thin blue limb; keep it attached to the sphere edge.
+            float limb = pow(max(1.0 - z, 0.0), 2.8);
+            surface += vec3(0.075, 0.22, 0.48) * limb * 0.20;
             float diskAA = 1.0 - smoothstep(0.985, 1.015, sqrt(r2));
             surface *= diskAA;
             return surface;
