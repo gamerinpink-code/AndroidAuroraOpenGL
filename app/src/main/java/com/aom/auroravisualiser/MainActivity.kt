@@ -208,9 +208,21 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean("prompted_notif_access", true).apply()
             notifSettingsLaunched = true
             try {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                val component = ComponentName(this, NowPlayingListenerService::class.java)
+                val detailIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component)
+                    }
+                } else {
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                }
+                startActivity(detailIntent)
             } catch (_: Exception) {
-                completePermissionsAndHoldSplash()
+                try {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (_: Exception) {
+                    completePermissionsAndHoldSplash()
+                }
             }
         } else if (!splashDone && waitingForNotifSettings) {
             completePermissionsAndHoldSplash()
