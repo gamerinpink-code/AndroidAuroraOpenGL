@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
     private lateinit var splashOverlay: SplashOverlayView
+    private lateinit var startupCurtain: View
     private lateinit var gestureDetector: GestureDetector
 
     // v31 translucent OLED control panel overlay (touch + TV D-pad friendly)
@@ -404,6 +405,15 @@ class MainActivity : AppCompatActivity() {
         // Build v31 control panel overlay
         buildControlPanel()
 
+        // Opaque black cover prevents the live renderer/HUD flashing through while
+        // Android permission screens are opened and returned from. The animated AoM
+        // splash itself is still shown only after the permission sequence has completed.
+        startupCurtain = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isClickable = true
+            isFocusable = true
+        }
+
         // Lightweight OLED AoM Splash Screen (pure #000000 background + ring + pre-baked glow)
         splashOverlay = SplashOverlayView(this).apply {
             alpha = 1f
@@ -464,6 +474,10 @@ class MainActivity : AppCompatActivity() {
                 setMargins(hMargin, 0, hMargin, bMargin)
             })
             addView(controlBackdrop, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            addView(startupCurtain, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
@@ -874,7 +888,7 @@ class MainActivity : AppCompatActivity() {
             if (isActivityResumed && !notifSettingsLaunchScheduled) {
                 notifSettingsLaunchScheduled = true
                 mainHandler.removeCallbacks(notifPromptRunnable)
-                mainHandler.postDelayed(notifPromptRunnable, 450L)
+                mainHandler.post(notifPromptRunnable)
             }
         } else {
             completePermissionsAndHoldSplash()
@@ -897,6 +911,7 @@ class MainActivity : AppCompatActivity() {
         splashOverlay.scaleY = 1f
         splashOverlay.visibility = View.VISIBLE
         splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
+        startupCurtain.visibility = View.GONE
 
         if (isActivityResumed && !splashDone) {
             if (splashResumeTickMs == 0L) splashResumeTickMs = SystemClock.elapsedRealtime()
@@ -1177,7 +1192,7 @@ class MainActivity : AppCompatActivity() {
                 notifSettingsLaunched = false
                 notifSettingsLaunchScheduled = true
                 mainHandler.removeCallbacks(notifPromptRunnable)
-                mainHandler.postDelayed(notifPromptRunnable, 1000L)
+                mainHandler.post(notifPromptRunnable)
             } else {
                 completePermissionsAndHoldSplash()
             }
@@ -1542,7 +1557,7 @@ class MainActivity : AppCompatActivity() {
                 } else if (!notifSettingsLaunchScheduled) {
                     notifSettingsLaunchScheduled = true
                     mainHandler.removeCallbacks(notifPromptRunnable)
-                    mainHandler.postDelayed(notifPromptRunnable, 450L)
+                    mainHandler.post(notifPromptRunnable)
                 }
             }
 
