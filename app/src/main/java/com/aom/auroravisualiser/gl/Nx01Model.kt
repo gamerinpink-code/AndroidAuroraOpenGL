@@ -60,18 +60,21 @@ class Nx01Model(private val context: Context) {
     private val positionMin = FloatArray(3)
     private val positionExtent = FloatArray(3)
 
+    // Indices follow the source GLB material order exactly:
+    // primary hull, dark hull, hull accent, gunmetal, copper deflector,
+    // deflector glow, bussard glow, warp grille, impulse glow, warm windows, port nav light.
     private val materials = arrayOf(
-        Material(floatArrayOf(1f, 1f, 1f, 1f), floatArrayOf(0.95f, 0.95f, 0.95f), 1f, 1f),
-        Material(floatArrayOf(0.26f, 0.29f, 0.33f, 1f), floatArrayOf(0f, 0f, 0f), 0.78f, 0.42f),
-        Material(floatArrayOf(0.78f, 0.48f, 0.26f, 1f), floatArrayOf(0f, 0f, 0f), 0.88f, 0.30f),
-        Material(floatArrayOf(1f, 0.36f, 0.08f, 1f), floatArrayOf(1f, 0.34f, 0.06f), 0.05f, 0.22f),
-        Material(floatArrayOf(0.16f, 0.72f, 1f, 1f), floatArrayOf(0.14f, 0.76f, 1f), 0f, 0.18f),
-        Material(floatArrayOf(0.35f, 0.80f, 1f, 1f), floatArrayOf(0.28f, 0.82f, 1f), 0.15f, 0.16f),
-        Material(floatArrayOf(1f, 0.22f, 0.06f, 1f), floatArrayOf(1f, 0.20f, 0.04f), 0f, 0.25f),
-        Material(floatArrayOf(0.88f, 0.94f, 1f, 1f), floatArrayOf(0.85f, 0.92f, 1f), 0f, 0.20f),
-        Material(floatArrayOf(1f, 0.08f, 0.08f, 1f), floatArrayOf(1f, 0.06f, 0.06f), 0f, 0.15f),
-        Material(floatArrayOf(0.10f, 1f, 0.24f, 1f), floatArrayOf(0.08f, 1f, 0.22f), 0f, 0.15f),
-        Material(floatArrayOf(1f, 0.98f, 0.92f, 1f), floatArrayOf(1f, 0.97f, 0.90f), 0f, 0.12f)
+        Material(floatArrayOf(1f, 1f, 1f, 1f), floatArrayOf(0f, 0f, 0f), 0.58f, 0.72f),
+        Material(floatArrayOf(0.76f, 0.78f, 0.82f, 1f), floatArrayOf(0f, 0f, 0f), 0.48f, 0.78f),
+        Material(floatArrayOf(0.90f, 0.89f, 0.86f, 1f), floatArrayOf(0f, 0f, 0f), 0.52f, 0.70f),
+        Material(floatArrayOf(0.22f, 0.25f, 0.28f, 1f), floatArrayOf(0f, 0f, 0f), 0.86f, 0.40f),
+        Material(floatArrayOf(0.72f, 0.46f, 0.26f, 1f), floatArrayOf(0.025f, 0.012f, 0.004f), 0.78f, 0.34f),
+        Material(floatArrayOf(0.48f, 0.86f, 1f, 1f), floatArrayOf(0.12f, 0.48f, 0.62f), 0.05f, 0.24f),
+        Material(floatArrayOf(1f, 0.36f, 0.10f, 1f), floatArrayOf(0.42f, 0.08f, 0.015f), 0.08f, 0.30f),
+        Material(floatArrayOf(0.28f, 0.78f, 1f, 1f), floatArrayOf(0.08f, 0.38f, 0.58f), 0.08f, 0.26f),
+        Material(floatArrayOf(1f, 0.46f, 0.14f, 1f), floatArrayOf(0.38f, 0.10f, 0.02f), 0.05f, 0.28f),
+        Material(floatArrayOf(1f, 0.93f, 0.78f, 1f), floatArrayOf(0.48f, 0.36f, 0.18f), 0f, 0.34f),
+        Material(floatArrayOf(1f, 0.14f, 0.10f, 1f), floatArrayOf(0.48f, 0.035f, 0.02f), 0f, 0.30f)
     )
 
     fun init() {
@@ -359,19 +362,21 @@ class Nx01Model(private val context: Context) {
                 vec3 N = normalize(vWorldNormal);
                 vec3 emissive = uEmissive;
 
-                if (uMaterialId == 0) {
+                if (uMaterialId in 0..2) {
                     vec3 texColor = texture(uAlbedoMap, vUv).rgb;
                     // Grade the authored hull map for a painted, off-white Starfleet finish.
                     // The source texture is intentionally light; a restrained neutral tint
                     // keeps it from clipping to featureless white under the scene lighting.
                     vec3 hullLinear = pow(max(texColor, vec3(0.0)), vec3(2.2));
-                    albedo = clamp(hullLinear * vec3(0.78, 0.775, 0.76), 0.0, 1.0);
+                    // Keep each authored hull region neutral; its own base colour supplies
+                    // subtle panel contrast while all three retain the Aztec surface maps.
+                    albedo = clamp(hullLinear * uBaseColor.rgb * vec3(0.92, 0.94, 0.97), 0.0, 1.0);
                     vec3 mrao = texture(uMraoMap, vUv).rgb;
                     // Let the authored AO contribute more to panel recesses, while
                     // preventing tiny roughness values from producing a plastic clear-coat.
                     ao = mix(1.0, mrao.r, 0.58);
                     roughness = clamp(mrao.g, 0.28, 0.98);
-                    metallic = clamp(mrao.b, 0.0, 0.72);
+                    metallic = clamp(mrao.b * uMetallic, 0.0, 0.68);
 
                     vec3 dp1 = dFdx(vWorldPos);
                     vec3 dp2 = dFdy(vWorldPos);
