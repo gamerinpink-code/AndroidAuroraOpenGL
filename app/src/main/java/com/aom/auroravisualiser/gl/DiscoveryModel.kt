@@ -258,7 +258,6 @@ uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform float uTime;
 uniform float uSpore;
-uniform float uShipOpacity;
 out float vAlpha;
 out vec3 vColor;
 void main() {
@@ -342,6 +341,7 @@ uniform sampler2D uOrmMap;
 uniform sampler2D uEmissiveMap;
 uniform float uTime;
 uniform float uSpore;
+uniform float uShipOpacity;
 const float PI=3.14159265359;
 
 vec3 srgbToLinear(vec3 c){
