@@ -576,45 +576,58 @@ object Presets {
             return surface;
         }
 
+        float stationBox(vec2 p, vec2 halfSize, float radius) {
+            vec2 q = abs(p) - halfSize + radius;
+            return 1.0 - smoothstep(0.0, 0.025, length(max(q, 0.0)) - radius);
+        }
+
         vec3 distantStation(vec3 rd, vec3 centre, float scale, float phase) {
             float facing = dot(rd, centre);
             if (facing < 0.0) return vec3(0.0);
             vec3 right = normalize(cross(centre, vec3(0.0, 1.0, 0.01)));
             vec3 up = normalize(cross(right, centre));
             vec2 p = vec2(dot(rd, right), dot(rd, up)) / max(facing, 0.001) / scale;
+            // A broad, perspective-flattened orbital wheel with a substantial central
+            // engineering spine. Filled surfaces and shaded edges replace the old neon diagram.
+            p.y *= 1.34;
             float r = length(p);
-            float ring = 1.0 - smoothstep(0.022, 0.052, abs(r - 0.78));
-            float innerRing = 1.0 - smoothstep(0.018, 0.040, abs(r - 0.48));
-            float outerSpine = 1.0 - smoothstep(0.012, 0.028, abs(r - 0.94));
-            float hub = 1.0 - smoothstep(0.13, 0.19, length(p));
-            float spoke = 0.0;
-            for (int k = 0; k < 4; k++) {
-                float a = float(k) * 1.5707963 + 0.18;
+            float ringOuter = 1.0 - smoothstep(0.035, 0.075, abs(r - 0.78));
+            float ringInner = 1.0 - smoothstep(0.025, 0.060, abs(r - 0.65));
+            float ringBody = ringOuter * (1.0 - ringInner * 0.72);
+            float ringFace = (1.0 - smoothstep(0.62, 0.67, r)) * (1.0 - smoothstep(0.79, 0.84, r));
+            float ringShade = 0.42 + 0.32 * clamp(0.5 + 0.5 * p.y, 0.0, 1.0);
+            float hub = stationBox(p, vec2(0.23, 0.17), 0.055);
+            float spine = stationBox(p, vec2(0.68, 0.075), 0.035);
+            float neck = stationBox(p, vec2(0.35, 0.12), 0.035);
+            float podA = stationBox(p - vec2(-0.39, 0.0), vec2(0.16, 0.13), 0.045);
+            float podB = stationBox(p - vec2(0.39, 0.0), vec2(0.16, 0.13), 0.045);
+            float commandDome = stationBox(p - vec2(0.0, 0.19), vec2(0.19, 0.055), 0.035);
+            float lowerDock = stationBox(p - vec2(0.0, -0.19), vec2(0.24, 0.045), 0.025);
+            float truss = 0.0;
+            for (int k = 0; k < 8; k++) {
+                float a = float(k) * 0.7853981;
                 vec2 axis = vec2(cos(a), sin(a));
                 float along = dot(p, axis);
                 float across = abs(dot(p, vec2(-axis.y, axis.x)));
-                spoke += (1.0 - smoothstep(0.012, 0.025, across))
-                    * smoothstep(0.12, 0.22, along) * (1.0 - smoothstep(0.68, 0.78, along));
+                truss += (1.0 - smoothstep(0.009, 0.022, across))
+                    * smoothstep(0.22, 0.30, along) * (1.0 - smoothstep(0.61, 0.68, along));
             }
-            float dockingArms = 0.0;
-            for (int k = 0; k < 4; k++) {
-                float a = float(k) * 1.5707963 + phase * 0.006;
-                vec2 axis = vec2(cos(a), sin(a));
-                vec2 armP = p - axis * 0.90;
-                dockingArms += (1.0 - smoothstep(0.018, 0.035, abs(dot(armP, vec2(-axis.y, axis.x)))))
-                    * (1.0 - smoothstep(0.20, 0.36, abs(dot(armP, axis))));
-            }
-            float lights = pow(max(sin(atan(p.y,p.x) * 12.0 + phase * 0.7), 0.0), 12.0);
-            float truss = 1.0 - smoothstep(0.010, 0.022, abs(r - 0.62));
-            float habitatPods = 0.0;
-            for (int k = 0; k < 8; k++) {
-                float a = float(k) * 0.7853981 + phase * 0.002;
-                vec2 pod = p - vec2(cos(a), sin(a)) * 0.79;
-                habitatPods += (1.0 - smoothstep(0.105, 0.155, length(pod))) * 0.72;
-            }
-            vec3 stationCol = vec3(0.20, 0.62, 0.95) * (ring * 0.92 + innerRing * 0.58 + outerSpine * 0.62 + truss * 0.28 + spoke * 0.38 + dockingArms * 0.42 + hub * 0.92 + habitatPods * 0.48);
-            stationCol += vec3(0.32, 0.92, 1.0) * lights * (ring + innerRing + outerSpine) * 0.72;
-            return stationCol * (1.0 - smoothstep(1.12, 1.34, r));
+            float windowBand = step(0.0, sin(p.x * 52.0 + p.y * 9.0 + phase * 0.08));
+            float windows = windowBand * (hub + podA + podB + commandDome) * 0.42;
+            float edgeLight = ringBody * (0.5 + 0.5 * sin(atan(p.y, p.x) * 18.0 + phase * 0.12));
+            vec3 metal = vec3(0.19, 0.27, 0.36);
+            vec3 litMetal = vec3(0.42, 0.53, 0.61);
+            vec3 stationCol = vec3(0.0);
+            stationCol += metal * ringFace * ringShade;
+            stationCol += litMetal * ringBody * (0.48 + 0.28 * edgeLight);
+            stationCol += vec3(0.13, 0.20, 0.27) * (hub + spine + neck + podA + podB + commandDome + lowerDock);
+            stationCol += vec3(0.36, 0.48, 0.56) * (hub * 0.42 + spine * 0.36 + podA * 0.30 + podB * 0.30);
+            stationCol += vec3(0.10, 0.16, 0.21) * truss * 0.85;
+            stationCol += vec3(0.18, 0.72, 0.92) * windows;
+            stationCol += vec3(0.32, 0.58, 0.72) * edgeLight * 0.10;
+            float silhouette = max(max(ringFace, ringBody), max(max(hub, spine), max(max(neck, podA), max(max(podB, commandDome), lowerDock))));
+            silhouette = max(silhouette, truss * 0.75);
+            return stationCol * silhouette * (1.0 - smoothstep(1.18, 1.34, r));
         }
 
         void main() {
@@ -661,7 +674,7 @@ object Presets {
             // Keep their positions and surface maps independent of audio phase.
             vec3 planetA = normalize(uCamFwd + uCamRight * 0.34 + uCamUp * 0.16);
             vec3 planetB = normalize(uCamFwd - uCamRight * 0.52 - uCamUp * 0.22);
-            vec3 stationDir = normalize(uCamFwd + uCamRight * 0.54 - uCamUp * 0.34);
+            vec3 stationDir = normalize(uCamFwd + uCamRight * 0.43 - uCamUp * 0.22);
             // A tiny camera-space shear makes distant worlds react to warp without
             // changing their depth or appreciably changing their apparent size.
             vec3 landmarkRd = normalize(rd
@@ -669,7 +682,7 @@ object Presets {
                 + uWarpUp * (dot(rd, uWarpFwd) * surgeC * 0.006));
             col += planetSurface(landmarkRd, planetA, 0.108, vec3(0.025,0.12,0.22), vec3(0.16,0.50,0.54), 0.0) * 0.88;
             col += planetSurface(landmarkRd, planetB, 0.073, vec3(0.19,0.075,0.028), vec3(0.68,0.34,0.12), 0.0) * 0.78;
-            col += distantStation(rd, stationDir, 0.064, uPhase) * 1.08;
+            col += distantStation(rd, stationDir, 0.070, uPhase) * 1.05;
 
             // Broad, layered nebula clouds. The central flight lane stays readable.
             vec3 nebulaCoord = rd * 4.2;
