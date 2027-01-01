@@ -182,18 +182,20 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
     }
 
     fun cycleStarshipWithWarp(): Int {
-        if (shipShuffleBag.isEmpty()) {
-            shipShuffleBag.addAll(0 until StarshipMesh.SHIP_COUNT)
-            shipShuffleBag.shuffle()
-            if (shipShuffleBag.size > 1 && shipShuffleBag.first() == lastShuffledShip) {
-                val swapIndex = 1
-                val first = shipShuffleBag[0]
-                shipShuffleBag[0] = shipShuffleBag[swapIndex]
-                shipShuffleBag[swapIndex] = first
-            }
+        // Never replace a ship target while its warp/spore transition is in flight.
+        // Track metadata can arrive in quick succession and used to overwrite the
+        // pending target, producing apparent back-and-forth ship repeats.
+        if (pendingShipIndex != null || warpPhase != 0f) {
+            return pendingShipIndex ?: starshipIndex
         }
-        val next = if (shipShuffleBag.isNotEmpty()) shipShuffleBag.removeAt(0)
-            else (starshipIndex + 1) % StarshipMesh.SHIP_COUNT
+
+        if (shipShuffleBag.isEmpty()) {
+            // Shuffle the other ships only. The current vessel cannot reappear
+            // immediately at a bag boundary, even after a long random sequence.
+            shipShuffleBag.addAll((0 until StarshipMesh.SHIP_COUNT).filter { it != starshipIndex })
+            shipShuffleBag.shuffle()
+        }
+        val next = shipShuffleBag.removeAt(0)
         lastShuffledShip = next
         requestShipChange(next)
         return next
