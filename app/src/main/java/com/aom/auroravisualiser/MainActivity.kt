@@ -896,11 +896,14 @@ class MainActivity : AppCompatActivity() {
             waitingForNotifSettings = true
             pausedForNotifSettings = false
             notifSettingsLaunched = false
-            splashOverlay.showWaitingHeroFrame(progress = 0.65f)
+
+            // Keep the opaque startup curtain in place during the handover.
+            // Do not replace it with an intermediate splash/waiting frame.
             if (isActivityResumed && !notifSettingsLaunchScheduled) {
                 notifSettingsLaunchScheduled = true
                 mainHandler.removeCallbacks(notifPromptRunnable)
-                mainHandler.post(notifPromptRunnable)
+                // Launch the Android Notification Access screen immediately.
+                notifPromptRunnable.run()
             }
         } else {
             completePermissionsAndHoldSplash()
