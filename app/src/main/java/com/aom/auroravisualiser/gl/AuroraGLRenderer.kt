@@ -507,6 +507,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, offscreenColorTexture)
             if (presentationTextureLoc >= 0) GLES30.glUniform1i(presentationTextureLoc, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
             GLES30.glEnableVertexAttribArray(0)
             GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, quadVertices)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
