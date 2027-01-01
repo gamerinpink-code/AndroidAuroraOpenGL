@@ -813,12 +813,23 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
                 val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f) (1f + warpPhase).coerceIn(0f, 1f) else 0f
                 val easedSpin = sporeAmount * sporeAmount * (3f - 2f * sporeAmount)
                 val spinDegrees = easedSpin * 720f
+                // Fade the hull itself through the incoming spore cloud instead of
+                // revealing it in one frame when the warp phase returns to idle.
+                fun smoothFade(value: Float, edge0: Float, edge1: Float): Float {
+                    val t = ((value - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+                    return t * t * (3f - 2f * t)
+                }
+                val shipOpacity = when {
+                    warpPhase < 0f -> smoothFade(1f + warpPhase, 0.12f, 0.88f)
+                    warpPhase > 0f -> 1f - smoothFade(warpPhase, 0.08f, 0.92f)
+                    else -> 1f
+                }
                 if (sporeAmount > 0.001f) {
                     GLES30.glEnable(GLES30.GL_BLEND)
                     GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
                     GLES30.glDepthMask(false)
                 }
-                discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime, sporeAmount, spinDegrees)
+                discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime, sporeAmount, spinDegrees, shipOpacity)
                 if (sporeAmount > 0.001f) {
                     GLES30.glDisable(GLES30.GL_BLEND)
                     GLES30.glDepthMask(true)
