@@ -634,21 +634,21 @@ object Presets {
             // edges produced by the previous high-frequency value-noise stack.
             // Domain-warped low-frequency gas clouds. The broad fields blend smoothly;
             // fine filaments are intentionally omitted to prevent harsh cellular seams.
-            vec3 nebulaCoord = rd * 1.30;
-            float warpX = nebulaNoise(nebulaCoord + vec3(4.7, 1.2, 8.3));
-            float warpY = nebulaNoise(nebulaCoord + vec3(1.4, 7.1, 2.6));
-            vec3 cloudCoord = nebulaCoord + vec3(warpX - 0.5, warpY - 0.5, 0.0) * 0.95;
-            float nebulaA = nebulaNoise(cloudCoord * 0.62 + vec3(2.1, 0.0, 4.7));
-            float nebulaB = nebulaNoise(cloudCoord * 1.04 + vec3(7.4, 3.2, 1.8));
-            float nebulaShape = nebulaA * 0.82 + nebulaB * 0.18;
-            // A softer threshold keeps broad cloud masses visible even before audio
-            // arrives, while retaining naturally feathered edges and dark gaps.
-            float nebulaCloud = smoothstep(0.34, 0.64, nebulaShape);
-            float nebulaMask = (1.0 - smoothstep(0.08, 1.28, rad)) * nebulaCloud;
-            vec3 nebulaTint = mix(vec3(0.045,0.12,0.34), vec3(0.34,0.075,0.52), smoothstep(0.38,0.68,nebulaB));
-            float softGlow = nebulaMask * nebulaMask;
-            col += nebulaTint * nebulaMask * (0.48 + bassC * 0.035 + beatC * 0.025);
-            col += mix(vec3(0.09,0.20,0.48), vec3(0.42,0.13,0.58), nebulaB) * softGlow * 0.12;
+            // The nebula only occupies the inner tunnel. Avoid evaluating its noise
+            // stack across the entire 4K viewport, and use two blended frequencies
+            // instead of four domain-warp samples to keep TV GPUs out of the weeds.
+            if (rad < 1.35) {
+                vec3 nebulaCoord = rd * 1.30;
+                float nebulaA = nebulaNoise(nebulaCoord * 0.62 + vec3(2.1, 0.0, 4.7));
+                float nebulaB = nebulaNoise(nebulaCoord * 1.04 + vec3(7.4, 3.2, 1.8));
+                float nebulaShape = nebulaA * 0.82 + nebulaB * 0.18;
+                float nebulaCloud = smoothstep(0.34, 0.64, nebulaShape);
+                float nebulaMask = (1.0 - smoothstep(0.08, 1.28, rad)) * nebulaCloud;
+                vec3 nebulaTint = mix(vec3(0.045,0.12,0.34), vec3(0.34,0.075,0.52), smoothstep(0.38,0.68,nebulaB));
+                float softGlow = nebulaMask * nebulaMask;
+                col += nebulaTint * nebulaMask * (0.48 + bassC * 0.035 + beatC * 0.025);
+                col += mix(vec3(0.09,0.20,0.48), vec3(0.42,0.13,0.58), nebulaB) * softGlow * 0.12;
+            }
 
             // Fine distant pinpricks remain visible between the larger warp streaks.
             vec2 dustSpace = tunnelPlane * 62.0 + vec2(7.1, uStarFlowPhase * 3.0);
