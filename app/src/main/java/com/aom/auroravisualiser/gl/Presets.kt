@@ -519,20 +519,34 @@ object Presets {
             return core + halo;
         }
 
+        // Smooth 3D gradient noise: unlike the previous random-value lattice,
+        // gradients vary continuously across cell boundaries, avoiding blocky
+        // square continents and visible cubic seams on small distant planets.
+        vec3 nebulaGradient(vec3 cell) {
+            float h = hash21(cell.xy + cell.z * 17.0);
+            float a = h * 6.2831853;
+            float z = hash21(cell.yz + cell.x * 31.7) * 2.0 - 1.0;
+            float r = sqrt(max(1.0 - z * z, 0.0));
+            return vec3(cos(a) * r, sin(a) * r, z);
+        }
+
         float nebulaNoise(vec3 p) {
             vec3 i = floor(p);
             vec3 f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            float a = hash21(i.xy + i.z * 17.0);
-            float b = hash21(i.xy + vec2(1.0, 0.0) + i.z * 17.0);
-            float c = hash21(i.xy + vec2(0.0, 1.0) + i.z * 17.0);
-            float d = hash21(i.xy + vec2(1.0) + i.z * 17.0);
-            float e = hash21(i.xy + 31.0 + (i.z + 1.0) * 17.0);
-            float f0 = hash21(i.xy + vec2(1.0, 0.0) + 31.0 + (i.z + 1.0) * 17.0);
-            float g = hash21(i.xy + vec2(0.0, 1.0) + 31.0 + (i.z + 1.0) * 17.0);
-            float h = hash21(i.xy + vec2(1.0) + 31.0 + (i.z + 1.0) * 17.0);
-            return mix(mix(mix(a,b,f.x),mix(c,d,f.x),f.y),
-                       mix(mix(e,f0,f.x),mix(g,h,f.x),f.y),f.z);
+            vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+            float n000 = dot(nebulaGradient(i), f);
+            float n100 = dot(nebulaGradient(i + vec3(1.0,0.0,0.0)), f - vec3(1.0,0.0,0.0));
+            float n010 = dot(nebulaGradient(i + vec3(0.0,1.0,0.0)), f - vec3(0.0,1.0,0.0));
+            float n110 = dot(nebulaGradient(i + vec3(1.0,1.0,0.0)), f - vec3(1.0,1.0,0.0));
+            float n001 = dot(nebulaGradient(i + vec3(0.0,0.0,1.0)), f - vec3(0.0,0.0,1.0));
+            float n101 = dot(nebulaGradient(i + vec3(1.0,0.0,1.0)), f - vec3(1.0,0.0,1.0));
+            float n011 = dot(nebulaGradient(i + vec3(0.0,1.0,1.0)), f - vec3(0.0,1.0,1.0));
+            float n111 = dot(nebulaGradient(i + vec3(1.0,1.0,1.0)), f - vec3(1.0,1.0,1.0));
+            float x00 = mix(n000, n100, u.x);
+            float x10 = mix(n010, n110, u.x);
+            float x01 = mix(n001, n101, u.x);
+            float x11 = mix(n011, n111, u.x);
+            return clamp(0.5 + 0.72 * mix(mix(x00,x10,u.y), mix(x01,x11,u.y),u.z), 0.0, 1.0);
         }
 
         vec3 planetSurface(vec3 rd, vec3 centre, float radius, vec3 landA, vec3 landB, float phase) {
@@ -558,19 +572,19 @@ object Presets {
             float terminator = smoothstep(-0.22, 0.32, dot(normal, lightDir));
             // The world surfaces are fixed in space. Audio and warp phase must not
             // scroll their continents or clouds, otherwise they appear to escort the ship.
-            vec2 terrain = p * 3.2;
+            vec2 terrain = p * 2.05;
             float broad = nebulaNoise(vec3(terrain, 2.7));
-            float detail = nebulaNoise(vec3(terrain * 2.8 + 11.3, 7.1));
-            float ridges = nebulaNoise(vec3(terrain * 5.4 - 4.8, 13.2));
-            float clouds = detail;
-            float continents = smoothstep(0.43, 0.66, broad * 0.68 + detail * 0.32);
-            float cloudField = smoothstep(0.56, 0.78, detail * 0.58 + ridges * 0.42);
-            vec3 surface = mix(landA * 0.72, landB * 1.18, continents);
-            surface = mix(surface, vec3(0.48, 0.68, 0.76), cloudField * 0.24);
+            float detail = nebulaNoise(vec3(terrain * 1.85 + 11.3, 7.1));
+            float clouds = nebulaNoise(vec3(terrain * 2.55 - 4.8, 13.2));
+            float continentField = broad * 0.78 + detail * 0.22;
+            float continents = smoothstep(0.37, 0.67, continentField);
+            float cloudField = smoothstep(0.48, 0.76, clouds * 0.58 + detail * 0.42);
+            vec3 surface = mix(landA * 0.78, landB * 1.12, continents);
+            surface = mix(surface, vec3(0.48, 0.68, 0.76), cloudField * 0.15);
             surface *= 0.20 + diffuse * 0.95;
             surface += vec3(0.18, 0.52, 0.95) * pow(1.0 - z, 3.0) * 0.34;
-            float nightLights = pow(max(clouds * (1.0 - terminator), 0.0), 5.0);
-            surface += vec3(0.16, 0.68, 1.0) * nightLights * 0.45;
+            float nightLights = pow(max(clouds * (1.0 - terminator), 0.0), 7.0);
+            surface += vec3(0.16, 0.68, 1.0) * nightLights * 0.24;
             float atmosphere = pow(max(1.0 - z, 0.0), 2.0);
             surface += vec3(0.12, 0.48, 1.0) * atmosphere * 0.32;
             return surface;
@@ -629,14 +643,14 @@ object Presets {
             // edges produced by the previous high-frequency value-noise stack.
             // Domain-warped low-frequency gas clouds. The broad fields blend smoothly;
             // fine filaments are intentionally omitted to prevent harsh cellular seams.
-            vec3 nebulaCoord = rd * 2.05;
+            vec3 nebulaCoord = rd * 1.55;
             float warpX = nebulaNoise(nebulaCoord + vec3(4.7, 1.2, 8.3));
             float warpY = nebulaNoise(nebulaCoord + vec3(1.4, 7.1, 2.6));
-            vec3 cloudCoord = nebulaCoord + vec3(warpX - 0.5, warpY - 0.5, 0.0) * 1.35;
-            float nebulaA = nebulaNoise(cloudCoord * 0.82 + vec3(2.1, 0.0, 4.7));
-            float nebulaB = nebulaNoise(cloudCoord * 1.28 + vec3(7.4, 3.2, 1.8));
-            float nebulaShape = nebulaA * 0.82 + nebulaB * 0.18;
-            float nebulaCloud = smoothstep(0.28, 0.78, nebulaShape);
+            vec3 cloudCoord = nebulaCoord + vec3(warpX - 0.5, warpY - 0.5, 0.0) * 0.85;
+            float nebulaA = nebulaNoise(cloudCoord * 0.72 + vec3(2.1, 0.0, 4.7));
+            float nebulaB = nebulaNoise(cloudCoord * 1.12 + vec3(7.4, 3.2, 1.8));
+            float nebulaShape = nebulaA * 0.86 + nebulaB * 0.14;
+            float nebulaCloud = smoothstep(0.24, 0.76, nebulaShape);
             float nebulaMask = (1.0 - smoothstep(0.10, 0.98, rad)) * nebulaCloud;
             vec3 nebulaTint = mix(vec3(0.035,0.095,0.29), vec3(0.27,0.055,0.43), smoothstep(0.40,0.73,nebulaB));
             float softGlow = nebulaMask * nebulaMask;
