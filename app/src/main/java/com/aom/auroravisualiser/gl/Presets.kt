@@ -519,34 +519,25 @@ object Presets {
             return core + halo;
         }
 
-        // Smooth 3D gradient noise: unlike the previous random-value lattice,
-        // gradients vary continuously across cell boundaries, avoiding blocky
-        // square continents and visible cubic seams on small distant planets.
-        vec3 nebulaGradient(vec3 cell) {
-            float h = hash21(cell.xy + cell.z * 17.0);
-            float a = h * 6.2831853;
-            float z = hash21(cell.yz + cell.x * 31.7) * 2.0 - 1.0;
-            float r = sqrt(max(1.0 - z * z, 0.0));
-            return vec3(cos(a) * r, sin(a) * r, z);
-        }
-
+        // Lightweight smooth 3D value noise. Quintic interpolation removes
+        // lattice seams without the expensive per-corner trig used by gradient noise.
         float nebulaNoise(vec3 p) {
             vec3 i = floor(p);
             vec3 f = fract(p);
             vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-            float n000 = dot(nebulaGradient(i), f);
-            float n100 = dot(nebulaGradient(i + vec3(1.0,0.0,0.0)), f - vec3(1.0,0.0,0.0));
-            float n010 = dot(nebulaGradient(i + vec3(0.0,1.0,0.0)), f - vec3(0.0,1.0,0.0));
-            float n110 = dot(nebulaGradient(i + vec3(1.0,1.0,0.0)), f - vec3(1.0,1.0,0.0));
-            float n001 = dot(nebulaGradient(i + vec3(0.0,0.0,1.0)), f - vec3(0.0,0.0,1.0));
-            float n101 = dot(nebulaGradient(i + vec3(1.0,0.0,1.0)), f - vec3(1.0,0.0,1.0));
-            float n011 = dot(nebulaGradient(i + vec3(0.0,1.0,1.0)), f - vec3(0.0,1.0,1.0));
-            float n111 = dot(nebulaGradient(i + vec3(1.0,1.0,1.0)), f - vec3(1.0,1.0,1.0));
+            float n000 = hash21(i.xy + i.z * 17.0);
+            float n100 = hash21(i.xy + vec2(1.0,0.0) + i.z * 17.0);
+            float n010 = hash21(i.xy + vec2(0.0,1.0) + i.z * 17.0);
+            float n110 = hash21(i.xy + vec2(1.0,1.0) + i.z * 17.0);
+            float n001 = hash21(i.xy + (i.z + 1.0) * 17.0);
+            float n101 = hash21(i.xy + vec2(1.0,0.0) + (i.z + 1.0) * 17.0);
+            float n011 = hash21(i.xy + vec2(0.0,1.0) + (i.z + 1.0) * 17.0);
+            float n111 = hash21(i.xy + vec2(1.0,1.0) + (i.z + 1.0) * 17.0);
             float x00 = mix(n000, n100, u.x);
             float x10 = mix(n010, n110, u.x);
             float x01 = mix(n001, n101, u.x);
             float x11 = mix(n011, n111, u.x);
-            return clamp(0.5 + 0.72 * mix(mix(x00,x10,u.y), mix(x01,x11,u.y),u.z), 0.0, 1.0);
+            return mix(mix(x00,x10,u.y), mix(x01,x11,u.y),u.z);
         }
 
         vec3 planetSurface(vec3 rd, vec3 centre, float radius, vec3 landA, vec3 landB, float phase) {
@@ -614,8 +605,8 @@ object Presets {
 
             vec3 coreWarpCol = mix(uPalette[1], vec3(0.92, 0.97, 1.0), 0.58);
             vec3 haloWarpCol = mix(uPalette[2], uPalette[3], 0.42);
-            float innerCore = exp(-rad * mix(7.4, 3.8, clamp(flashC, 0.0, 1.0))) * (0.16 + bassC * 0.24 + beatC * 0.20 + flashC * 1.45);
-            float outerHalo = exp(-rad * mix(2.35, 1.35, clamp(flashC, 0.0, 1.0))) * (0.05 + bassC * 0.095 + beatC * 0.065 + flashC * 0.52);
+            float innerCore = exp(-rad * mix(8.8, 5.0, clamp(flashC, 0.0, 1.0))) * (0.07 + bassC * 0.13 + beatC * 0.10 + flashC * 0.72);
+            float outerHalo = exp(-rad * mix(3.0, 1.8, clamp(flashC, 0.0, 1.0))) * (0.025 + bassC * 0.045 + beatC * 0.035 + flashC * 0.24);
             col += coreWarpCol * innerCore + haloWarpCol * outerHalo;
 
             if (flashC > 0.02) {
