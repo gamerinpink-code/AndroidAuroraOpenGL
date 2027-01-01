@@ -587,47 +587,54 @@ object Presets {
             vec3 right = normalize(cross(centre, vec3(0.0, 1.0, 0.01)));
             vec3 up = normalize(cross(right, centre));
             vec2 p = vec2(dot(rd, right), dot(rd, up)) / max(facing, 0.001) / scale;
-            // A broad, perspective-flattened orbital wheel with a substantial central
-            // engineering spine. Filled surfaces and shaded edges replace the old neon diagram.
-            p.y *= 1.34;
+            // A DS9-inspired orbital complex: heavy annular habitat, radial docking
+            // pylons and a dense central operations core. Deliberately matte, not neon.
+            p.y *= 1.18;
             float r = length(p);
-            float ringOuter = 1.0 - smoothstep(0.035, 0.075, abs(r - 0.78));
-            float ringInner = 1.0 - smoothstep(0.025, 0.060, abs(r - 0.65));
-            float ringBody = ringOuter * (1.0 - ringInner * 0.72);
-            float ringFace = (1.0 - smoothstep(0.62, 0.67, r)) * (1.0 - smoothstep(0.79, 0.84, r));
-            float ringShade = 0.42 + 0.32 * clamp(0.5 + 0.5 * p.y, 0.0, 1.0);
-            float hub = stationBox(p, vec2(0.23, 0.17), 0.055);
-            float spine = stationBox(p, vec2(0.68, 0.075), 0.035);
-            float neck = stationBox(p, vec2(0.35, 0.12), 0.035);
-            float podA = stationBox(p - vec2(-0.39, 0.0), vec2(0.16, 0.13), 0.045);
-            float podB = stationBox(p - vec2(0.39, 0.0), vec2(0.16, 0.13), 0.045);
-            float commandDome = stationBox(p - vec2(0.0, 0.19), vec2(0.19, 0.055), 0.035);
-            float lowerDock = stationBox(p - vec2(0.0, -0.19), vec2(0.24, 0.045), 0.025);
-            float truss = 0.0;
-            for (int k = 0; k < 8; k++) {
-                float a = float(k) * 0.7853981;
-                vec2 axis = vec2(cos(a), sin(a));
+            float outer = 1.0 - smoothstep(0.93, 0.98, r);
+            float inner = 1.0 - smoothstep(0.53, 0.58, r);
+            float annulus = outer * inner;
+            float outerRim = (1.0 - smoothstep(0.018, 0.038, abs(r - 0.94)));
+            float innerRim = (1.0 - smoothstep(0.018, 0.040, abs(r - 0.56)));
+            float hub = 1.0 - smoothstep(0.27, 0.31, length(p));
+            float coreDeck = stationBox(p, vec2(0.27, 0.19), 0.07);
+            float coreTower = stationBox(p - vec2(0.0, 0.12), vec2(0.12, 0.22), 0.045);
+            float arms = 0.0;
+            float armCaps = 0.0;
+            for (int k = 0; k < 6; k++) {
+                float angle = float(k) * 1.04719755 + 0.12;
+                vec2 axis = vec2(cos(angle), sin(angle));
                 float along = dot(p, axis);
                 float across = abs(dot(p, vec2(-axis.y, axis.x)));
-                truss += (1.0 - smoothstep(0.009, 0.022, across))
-                    * smoothstep(0.22, 0.30, along) * (1.0 - smoothstep(0.61, 0.68, along));
+                float arm = (1.0 - smoothstep(0.045, 0.075, across))
+                    * smoothstep(0.20, 0.27, along) * (1.0 - smoothstep(0.76, 0.84, along));
+                arms = max(arms, arm);
+                armCaps = max(armCaps, stationBox(p - axis * 0.79, vec2(0.095, 0.105), 0.035));
             }
-            float windowBand = step(0.0, sin(p.x * 52.0 + p.y * 9.0 + phase * 0.08));
-            float windows = windowBand * (hub + podA + podB + commandDome) * 0.42;
-            float edgeLight = ringBody * (0.5 + 0.5 * sin(atan(p.y, p.x) * 18.0 + phase * 0.12));
-            vec3 metal = vec3(0.19, 0.27, 0.36);
-            vec3 litMetal = vec3(0.42, 0.53, 0.61);
-            vec3 stationCol = vec3(0.0);
-            stationCol += metal * ringFace * ringShade;
-            stationCol += litMetal * ringBody * (0.48 + 0.28 * edgeLight);
-            stationCol += vec3(0.13, 0.20, 0.27) * (hub + spine + neck + podA + podB + commandDome + lowerDock);
-            stationCol += vec3(0.36, 0.48, 0.56) * (hub * 0.42 + spine * 0.36 + podA * 0.30 + podB * 0.30);
-            stationCol += vec3(0.10, 0.16, 0.21) * truss * 0.85;
-            stationCol += vec3(0.18, 0.72, 0.92) * windows;
-            stationCol += vec3(0.32, 0.58, 0.72) * edgeLight * 0.10;
-            float silhouette = max(max(ringFace, ringBody), max(max(hub, spine), max(max(neck, podA), max(max(podB, commandDome), lowerDock))));
-            silhouette = max(silhouette, truss * 0.75);
-            return stationCol * silhouette * (1.0 - smoothstep(1.18, 1.34, r));
+            float crossBracing = 0.0;
+            for (int k = 0; k < 6; k++) {
+                float angle = float(k) * 1.04719755 + 0.12;
+                vec2 axis = vec2(cos(angle), sin(angle));
+                float along = dot(p, axis);
+                float across = abs(dot(p, vec2(-axis.y, axis.x)));
+                crossBracing = max(crossBracing,
+                    (1.0 - smoothstep(0.008, 0.018, across))
+                    * smoothstep(0.30, 0.38, along) * (1.0 - smoothstep(0.52, 0.60, along)));
+            }
+            float decks = annulus * (0.5 + 0.5 * clamp(p.y * 0.8 + 0.5, 0.0, 1.0));
+            float windows = (coreDeck + armCaps) * (0.18 + 0.10 * step(0.0, sin(atan(p.y,p.x) * 34.0 + phase * 0.04)));
+            vec3 shadowMetal = vec3(0.075, 0.105, 0.14);
+            vec3 hullMetal = vec3(0.24, 0.29, 0.33);
+            vec3 sunMetal = vec3(0.39, 0.43, 0.45);
+            vec3 result = vec3(0.0);
+            result += shadowMetal * (annulus + hub + arms + armCaps + coreDeck + coreTower);
+            result += hullMetal * (decks * 0.72 + arms * 0.55 + coreDeck * 0.35);
+            result += sunMetal * (outerRim * 0.34 + innerRim * 0.22 + hub * 0.20);
+            result += vec3(0.10, 0.16, 0.19) * crossBracing * 0.8;
+            result += vec3(0.18, 0.48, 0.55) * windows;
+            float silhouette = max(max(annulus, hub), max(max(arms, armCaps), max(coreDeck, coreTower)));
+            silhouette = max(silhouette, crossBracing * 0.72);
+            return result * silhouette * (1.0 - smoothstep(1.12, 1.28, r));
         }
 
         void main() {
@@ -687,17 +694,21 @@ object Presets {
             // Broad, layered nebula clouds. The central flight lane stays readable.
             // Low-frequency, softly blended cloud volumes avoid the angular cellular
             // edges produced by the previous high-frequency value-noise stack.
-            vec3 nebulaCoord = rd * 2.8;
-            float nebulaA = nebulaNoise(nebulaCoord * 0.92 + vec3(2.1, 0.0, 4.7));
-            float nebulaB = nebulaNoise(nebulaCoord * 1.48 + vec3(7.4, 3.2, 1.8));
-            float nebulaC = nebulaNoise(nebulaCoord * 2.25 + vec3(1.3, 8.1, 5.2));
-            float nebulaShape = nebulaA * 0.72 + nebulaB * 0.23 + nebulaC * 0.05;
-            float nebulaCloud = smoothstep(0.31, 0.76, nebulaShape);
-            float nebulaMask = (1.0 - smoothstep(0.12, 0.96, rad)) * nebulaCloud;
-            vec3 nebulaTint = mix(vec3(0.045,0.12,0.36), vec3(0.30,0.065,0.48), smoothstep(0.40,0.76,nebulaB));
-            float nebulaFilament = smoothstep(0.60, 0.86, nebulaC) * nebulaMask;
-            col += nebulaTint * nebulaMask * (0.20 + bassC * 0.035 + beatC * 0.025);
-            col += mix(vec3(0.10,0.22,0.52), vec3(0.42,0.12,0.58), nebulaB) * nebulaFilament * 0.045;
+            // Domain-warped low-frequency gas clouds. The broad fields blend smoothly;
+            // fine filaments are intentionally omitted to prevent harsh cellular seams.
+            vec3 nebulaCoord = rd * 2.05;
+            float warpX = nebulaNoise(nebulaCoord + vec3(4.7, 1.2, 8.3));
+            float warpY = nebulaNoise(nebulaCoord + vec3(1.4, 7.1, 2.6));
+            vec3 cloudCoord = nebulaCoord + vec3(warpX - 0.5, warpY - 0.5, 0.0) * 1.35;
+            float nebulaA = nebulaNoise(cloudCoord * 0.82 + vec3(2.1, 0.0, 4.7));
+            float nebulaB = nebulaNoise(cloudCoord * 1.28 + vec3(7.4, 3.2, 1.8));
+            float nebulaShape = nebulaA * 0.82 + nebulaB * 0.18;
+            float nebulaCloud = smoothstep(0.28, 0.78, nebulaShape);
+            float nebulaMask = (1.0 - smoothstep(0.10, 0.98, rad)) * nebulaCloud;
+            vec3 nebulaTint = mix(vec3(0.035,0.095,0.29), vec3(0.27,0.055,0.43), smoothstep(0.40,0.73,nebulaB));
+            float softGlow = nebulaMask * nebulaMask;
+            col += nebulaTint * nebulaMask * (0.24 + bassC * 0.025 + beatC * 0.018);
+            col += mix(vec3(0.07,0.16,0.40), vec3(0.34,0.10,0.48), nebulaB) * softGlow * 0.055;
 
             // Fine distant pinpricks remain visible between the larger warp streaks.
             vec2 dustSpace = tunnelPlane * 62.0 + vec2(7.1, uStarFlowPhase * 3.0);
