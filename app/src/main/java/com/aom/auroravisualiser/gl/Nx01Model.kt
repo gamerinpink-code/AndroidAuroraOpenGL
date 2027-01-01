@@ -362,7 +362,7 @@ class Nx01Model(private val context: Context) {
                 vec3 N = normalize(vWorldNormal);
                 vec3 emissive = uEmissive;
 
-                if (uMaterialId in 0..2) {
+                if (uMaterialId >= 0 && uMaterialId <= 2) {
                     vec3 texColor = texture(uAlbedoMap, vUv).rgb;
                     // Grade the authored hull map for a painted, off-white Starfleet finish.
                     // The source texture is intentionally light; a restrained neutral tint
