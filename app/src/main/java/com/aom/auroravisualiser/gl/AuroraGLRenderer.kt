@@ -824,13 +824,14 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
                     warpPhase > 0f -> 1f - smoothFade(warpPhase, 0.08f, 0.92f)
                     else -> 1f
                 }
-                if (sporeAmount > 0.001f) {
+                val needsTransparency = sporeAmount > 0.001f || shipOpacity < 0.999f
+                if (needsTransparency) {
                     GLES30.glEnable(GLES30.GL_BLEND)
                     GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
                     GLES30.glDepthMask(false)
                 }
                 discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime, sporeAmount, spinDegrees, shipOpacity)
-                if (sporeAmount > 0.001f) {
+                if (needsTransparency) {
                     GLES30.glDisable(GLES30.GL_BLEND)
                     GLES30.glDepthMask(true)
                 }
