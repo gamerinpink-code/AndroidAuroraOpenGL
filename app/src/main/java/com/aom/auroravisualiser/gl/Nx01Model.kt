@@ -362,7 +362,9 @@ class Nx01Model(private val context: Context) {
                 if (uMaterialId == 0) {
                     vec3 texColor = texture(uAlbedoMap, vUv).rgb;
                     // Soften the tile contrast while retaining the supplied hull plating detail.
-                    albedo = mix(vec3(0.62, 0.66, 0.72), pow(texColor, vec3(2.2)), 0.68);
+                    // Preserve the authored hull colour and panel contrast. The previous
+                    // cool-grey blend washed the plating towards a uniform toy-like finish.
+                    albedo = pow(max(texColor, vec3(0.0)), vec3(2.2));
                     vec3 mrao = texture(uMraoMap, vUv).rgb;
                     ao = mix(1.0, mrao.r, 0.38);
                     roughness = clamp(mrao.g, 0.16, 0.96);
@@ -401,7 +403,9 @@ class Nx01Model(private val context: Context) {
                 // A broad cool fill gives satin-titanium plates a soft studio reflection.
                 vec3 fillDir = normalize(vec3(0.62, 0.16, -0.76));
                 float fillGlint = pow(max(dot(reflect(-fillDir, N), V), 0.0), mix(10.0, 54.0, 1.0 - roughness));
-                vec3 fill = vec3(0.16, 0.22, 0.31) * fillGlint * (0.18 + metallic * 0.50);
+                // Keep reflections broad and restrained: the hull should read as satin
+                // painted alloy, not glossy injection-moulded plastic.
+                vec3 fill = vec3(0.085, 0.12, 0.18) * fillGlint * (0.14 + metallic * 0.34);
 
                 float pulse = 0.94 + 0.05 * sin(uFlowTime * 2.3) + uBass * 0.035 + uBeat * 0.07;
                 vec3 color = ambient + direct + fill + emissive * pulse;
