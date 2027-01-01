@@ -689,7 +689,7 @@ object Presets {
                 }
             }
 
-            float streakBoost = 1.0 + surgeC * 1.90;
+            float streakBoost = 0.88 + surgeC * 1.12;
             for (int layer = 0; layer < 5; layer++) {
                 float fl = float(layer);
                 float depth = fract(fl * 0.20 + uStarFlowPhase);
@@ -707,12 +707,12 @@ object Presets {
                     float perp = dot(delta, tangDir);
                     float depthBoost = mix(0.72, 1.24, depth);
                     float streakLen = (0.028 + depth * (0.165 + bassC * 0.155 + beatC * 0.125) * min(rad, 1.8) * 1.80) * streakBoost * depthBoost;
-                    float width = mix(0.013, 0.028, depth) * (1.0 + surgeC * 0.18);
+                    float width = mix(0.010, 0.021, depth) * (1.0 + surgeC * 0.10);
                     float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
                     float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
                     float hotCore = (1.0 - smoothstep(0.0, width * 0.34, dStreak)) * fade;
                     vec3 starTint = (rnd > 0.91) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.62));
-                    float boost = (1.32 + highC * 0.62 + beatC * 0.52 + ringStarBoost * 0.38 + surgeC * 0.52) * depthBoost;
+                    float boost = (1.08 + highC * 0.42 + beatC * 0.36 + ringStarBoost * 0.26 + surgeC * 0.34) * depthBoost;
                     col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost;
                 }
             }
@@ -1347,7 +1347,7 @@ object Presets {
             }
 
             vec3 col = (coreCol * core * 1.35 + haloCol * halo * 0.72) * nozzleIn * tailOut * gain;
-            fragColor = vec4(col, 1.0);
+            fragColor = vec4(col * 0.78, 1.0);
         }
     """
 
