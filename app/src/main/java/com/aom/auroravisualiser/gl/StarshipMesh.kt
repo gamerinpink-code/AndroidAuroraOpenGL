@@ -1252,10 +1252,14 @@ class StarshipMesh {
         uploadTrails(
             sb,
             listOf(
-                // Short, narrow, straight aft wakes. Avoid oversized billboard
-                // spread so they remain visually attached at oblique camera angles.
-                TrailSpec(portExhaust, 0.014f, 0.28f, 0.36f, 0.88f, 8.0f, 0f),
-                TrailSpec(starboardExhaust, 0.014f, 0.28f, 0.36f, 0.88f, 8.0f, 0f)
+                // Match the established fleet treatment: a bright primary plasma
+                // ribbon plus a finer cool outer wake for each nacelle. Lengths are
+                // scaled for the normalized NX-01 mesh so the streams remain close
+                // to the nozzles at cruise and extend naturally with warp surge.
+                TrailSpec(portExhaust, 0.030f, 1.05f, 1.18f, 0.82f, 13.5f, 0f),
+                TrailSpec(starboardExhaust, 0.030f, 1.05f, 1.18f, 0.82f, 13.5f, 0f),
+                TrailSpec(Vec3(0.2302f, 0.0560f, -0.492f), 0.012f, 1.18f, 1.12f, 0.96f, 19.0f, 1f),
+                TrailSpec(Vec3(-0.2302f, 0.0560f, -0.492f), 0.012f, 1.18f, 1.12f, 0.96f, 19.0f, 1f)
             )
         )
         uploadBeacons(
