@@ -626,6 +626,19 @@ object Presets {
             // Deep-space foundation: a restrained colour haze gives the tunnel depth
             // without washing out the OLED-black outer field.
             vec3 col = vec3(0.0);
+
+            // A full-sky, low-frequency nebula base remains present at every
+            // camera azimuth. The earlier tunnel-only haze vanished whenever the
+            // orbit looked away from the ship's forward hemisphere, leaving OLED black.
+            float skyCloudA = nebulaNoise(rd * 1.65 + vec3(2.4, 7.1, 3.8));
+            float skyCloudB = nebulaNoise(rd * 3.10 + vec3(8.2, 1.9, 5.4));
+            float skyCloud = smoothstep(0.36, 0.70, skyCloudA * 0.76 + skyCloudB * 0.24);
+            vec3 skyTint = mix(vec3(0.018, 0.035, 0.085), vec3(0.13, 0.035, 0.19), skyCloudB);
+            col += skyTint * skyCloud * (0.22 + bassC * 0.025);
+            col += mix(uPalette[0], uPalette[3], 0.30) * (0.018 + bassC * 0.012);
+
+            // The warp corridor remains a subtle directional accent, not the
+            // source of the whole sky's illumination.
             float haze = exp(-rad * 1.72);
             float hazeRidge = exp(-pow((rad - 0.24) * 3.1, 2.0));
             vec3 deepTint = mix(uPalette[0], uPalette[3], 0.30);
@@ -696,20 +709,20 @@ object Presets {
             vec2 starId = floor(starSpace);
             vec2 starCell = fract(starSpace) - 0.5;
             float starRnd = hash21(starId);
-            if (starRnd > 0.982) {
+            if (starRnd > 0.945) {
                 vec2 starOffset = vec2(hash21(starId + 17.3), hash21(starId + 41.9)) - 0.5;
                 vec2 starDelta = starCell - starOffset * 0.72;
                 starDelta.x *= latitudeScale;
                 float starDistance = length(starDelta);
                 float twinkle = 0.78 + 0.22 * sin(uPhase * (0.7 + starRnd) + starRnd * 51.0);
-                float point = 1.0 - smoothstep(0.018, 0.105, starDistance);
-                float streakChance = smoothstep(0.995, 1.0, starRnd);
+                float point = 1.0 - smoothstep(0.045, 0.19, starDistance);
+                float streakChance = smoothstep(0.997, 1.0, starRnd);
                 vec2 streakDelta = vec2(starDelta.x * 0.72, starDelta.y);
                 float streakDistance = length(vec2(max(abs(streakDelta.x) - 0.18 * streakChance, 0.0), streakDelta.y));
                 float streak = (1.0 - smoothstep(0.006, 0.026, streakDistance)) * streakChance;
                 vec3 starTint = (starRnd > 0.997) ? uPalette[1] :
                     ((starRnd > 0.991) ? uPalette[2] : vec3(0.78, 0.88, 1.0));
-                col += starTint * (point * 0.48 + streak * (0.22 + surgeC * 0.10)) * twinkle;
+                col += starTint * (point * 0.78 + streak * (0.18 + surgeC * 0.07)) * twinkle;
             }
 
             // A sparse second layer adds depth without turning the whole sky
@@ -719,10 +732,10 @@ object Presets {
             vec2 dustId = floor(dustSpace);
             vec2 dustCell = fract(dustSpace) - 0.5;
             float dustRnd = hash21(dustId + 93.7);
-            if (dustRnd > 0.989) {
-                float dust = 1.0 - smoothstep(0.012, 0.060, length(dustCell));
+            if (dustRnd > 0.972) {
+                float dust = 1.0 - smoothstep(0.035, 0.14, length(dustCell));
                 float dustTwinkle = 0.72 + 0.28 * sin(uPhase * 1.1 + dustRnd * 37.0);
-                col += vec3(0.52, 0.68, 0.82) * dust * dustTwinkle * 0.28;
+                col += vec3(0.52, 0.68, 0.82) * dust * dustTwinkle * 0.34;
             }
 
             float ringStarBoost = 0.0;
