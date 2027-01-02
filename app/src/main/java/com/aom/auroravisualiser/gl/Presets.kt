@@ -632,10 +632,16 @@ object Presets {
             // orbit looked away from the ship's forward hemisphere, leaving OLED black.
             float skyCloudA = nebulaNoise(rd * 1.65 + vec3(2.4, 7.1, 3.8));
             float skyCloudB = nebulaNoise(rd * 3.10 + vec3(8.2, 1.9, 5.4));
-            float skyCloud = smoothstep(0.36, 0.70, skyCloudA * 0.76 + skyCloudB * 0.24);
-            vec3 skyTint = mix(vec3(0.018, 0.035, 0.085), vec3(0.13, 0.035, 0.19), skyCloudB);
-            col += skyTint * skyCloud * (0.22 + bassC * 0.025);
-            col += mix(uPalette[0], uPalette[3], 0.30) * (0.018 + bassC * 0.012);
+            float skyField = skyCloudA * 0.76 + skyCloudB * 0.24;
+            float skyCloud = smoothstep(0.32, 0.68, skyField);
+            float skyFilament = smoothstep(0.48, 0.76, skyCloudB) * skyCloud;
+            vec3 skyTint = mix(vec3(0.025, 0.045, 0.105), vec3(0.16, 0.045, 0.24), skyCloudB);
+            // Lift the nebula just enough to retain the purple/blue deep-space
+            // atmosphere at idle, without washing OLED blacks into a flat haze.
+            col += skyTint * skyCloud * (0.42 + bassC * 0.035);
+            col += mix(vec3(0.055, 0.11, 0.25), vec3(0.28, 0.09, 0.36), skyCloudB)
+                * skyFilament * 0.12;
+            col += mix(uPalette[0], uPalette[3], 0.30) * (0.020 + bassC * 0.014);
 
             // The warp corridor remains a subtle directional accent, not the
             // source of the whole sky's illumination.
@@ -716,13 +722,23 @@ object Presets {
                 float starDistance = length(starDelta);
                 float twinkle = 0.78 + 0.22 * sin(uPhase * (0.7 + starRnd) + starRnd * 51.0);
                 float point = 1.0 - smoothstep(0.045, 0.19, starDistance);
-                float streakChance = smoothstep(0.997, 1.0, starRnd);
-                vec2 streakDelta = vec2(starDelta.x * 0.72, starDelta.y);
-                float streakDistance = length(vec2(max(abs(streakDelta.x) - 0.18 * streakChance, 0.0), streakDelta.y));
-                float streak = (1.0 - smoothstep(0.006, 0.026, streakDistance)) * streakChance;
+
+                // A small subset of stars get short, individually angled streaks
+                // painted onto the same spherical sky catalogue. Their direction
+                // is fixed per star, so a camera orbit cannot shear or fold them.
+                float streakChance = smoothstep(0.985, 1.0, starRnd);
+                float streakAngle = hash21(starId + 63.9) * 6.2831853;
+                vec2 streakAxis = vec2(cos(streakAngle), sin(streakAngle));
+                vec2 streakNormal = vec2(-streakAxis.y, streakAxis.x);
+                float streakAlong = dot(starDelta, streakAxis);
+                float streakAcross = dot(starDelta, streakNormal);
+                float streakLen = streakChance * (0.24 + 0.72 * clamp(surgeC * 0.55, 0.0, 1.0));
+                float streakDistance = length(vec2(max(abs(streakAlong) - streakLen, 0.0), streakAcross));
+                float streak = (1.0 - smoothstep(0.010, 0.038, streakDistance)) * streakChance;
+                float streakPulse = 0.78 + 0.22 * sin(uPhase * 0.8 + starRnd * 43.0);
                 vec3 starTint = (starRnd > 0.997) ? uPalette[1] :
                     ((starRnd > 0.991) ? uPalette[2] : vec3(0.78, 0.88, 1.0));
-                col += starTint * (point * 0.78 + streak * (0.18 + surgeC * 0.07)) * twinkle;
+                col += starTint * (point * 0.78 + streak * (0.20 + surgeC * 0.10) * streakPulse) * twinkle;
             }
 
             // A sparse second layer adds depth without turning the whole sky
