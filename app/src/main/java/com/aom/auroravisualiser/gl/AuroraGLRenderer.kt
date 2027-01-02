@@ -707,18 +707,20 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             val t = shipPhase * 0.48f
             val eps = 0.05f
 
-            // Non-linear sweeping flight path (multi-harmonic yaw & pitch carving gentle curves)
-            // Discovery shares the same natural flight attitude as the rest of the fleet.
+            // Mostly steady forward flight. Small heading corrections prevent a
+            // fixed-screen look, but avoid the continuous sweeping turn that made
+            // every ship appear to circle and hold a permanent bank.
             val discoverySporeLock = sporeTransitionActive && (starshipIndex == StarshipMesh.SHIP_DISCOVERY || pendingShipIndex == StarshipMesh.SHIP_DISCOVERY)
-            val shipYaw = 0.28f * sin(t * 0.24f) + 0.11f * sin(t * 0.43f + 1.1f)
-            val shipPitch = 0.11f * sin(t * 0.18f + 0.5f) + 0.045f * cos(t * 0.33f)
-            val nextYaw = 0.28f * sin((t + eps) * 0.24f) + 0.11f * sin((t + eps) * 0.43f + 1.1f)
-            val nextPitch = 0.11f * sin((t + eps) * 0.18f + 0.5f) + 0.045f * cos((t + eps) * 0.33f)
+            val shipYaw = 0.075f * sin(t * 0.115f) + 0.028f * sin(t * 0.21f + 1.1f)
+            val shipPitch = 0.035f * sin(t * 0.095f + 0.5f) + 0.014f * cos(t * 0.17f)
+            val nextYaw = 0.075f * sin((t + eps) * 0.115f) + 0.028f * sin((t + eps) * 0.21f + 1.1f)
+            val nextPitch = 0.035f * sin((t + eps) * 0.095f + 0.5f) + 0.014f * cos((t + eps) * 0.17f)
             val yawRate = (nextYaw - shipYaw) / eps
             val pitchRate = (nextPitch - shipPitch) / eps
 
-            // Bank gracefully INTO every turn (+yaw turns nose left/+X => negative roll dips port/+X wing!)
-            val shipRoll = (-yawRate * 2.0f).coerceIn(-0.40f, 0.40f)
+            // Only a restrained, brief bank on genuine heading changes. The ship
+            // spends most of its time level instead of leaning continuously.
+            val shipRoll = (-yawRate * 0.48f).coerceIn(-0.055f, 0.055f)
 
             // Smooth curved plasma wake trailing behind the ship's turn rate
             val targetCurveX = (-yawRate * 4.4f).coerceIn(-1.15f, 1.15f)
