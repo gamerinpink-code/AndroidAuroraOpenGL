@@ -1,5 +1,6 @@
 package com.aom.auroravisualiser.gl
 
+import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
@@ -12,7 +13,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.*
 import kotlin.random.Random
 
-class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Renderer {
+class AuroraGLRenderer(private val context: Context, private val audioEngine: AudioEngine) : GLSurfaceView.Renderer {
 
     companion object {
         private const val FIREFLY_PRESET_INDEX = 3
@@ -24,6 +25,25 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         // Attributes per vertex: x, y, size, alpha, colorMix
         private const val FLOATS_PER_FIREFLY_VERTEX = 5
         private const val MAX_SHOCK_RINGS = 2
+        // TV GPUs were being asked to shade every physical 4K pixel for each frame.
+        // Keep the scene render target to 720p and upscale once; Android HUD stays native resolution.
+        private const val MAX_RENDER_WIDTH = 1280
+        private const val MAX_RENDER_HEIGHT = 720
+        private const val PRESENT_VERTEX_SHADER = """#version 300 es
+            layout(location = 0) in vec2 aPos;
+            out vec2 vUv;
+            void main() {
+                vUv = aPos * 0.5 + 0.5;
+                gl_Position = vec4(aPos, 0.0, 1.0);
+            }
+        """
+        private const val PRESENT_FRAGMENT_SHADER = """#version 300 es
+            precision mediump float;
+            in vec2 vUv;
+            uniform sampler2D uScene;
+            out vec4 fragColor;
+            void main() { fragColor = texture(uScene, vUv); }
+        """
     }
 
     private val quadVertices: FloatBuffer = ByteBuffer
@@ -121,6 +141,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
     // Native 3D Starship GLES 3.0 programs & mesh (Stardust Warp preset)
     private val starshipMesh = StarshipMesh()
+    private val nx01Model = Nx01Model(context)
+    private val discoveryModel = DiscoveryModel(context)
+    private val shipRenderMatrix = FloatArray(16)
     // Native 3D baked Neon City renderer (Neon City preset v29)
     private val neonCityRenderer = NeonCityRenderer()
 
@@ -135,7 +158,9 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
     fun getStarshipIndex(): Int = starshipIndex
     private var starshipProgram = 0
-    private var starshipIndex = StarshipMesh.SHIP_VOYAGER
+    @Volatile private var starshipIndex = StarshipMesh.SHIP_VOYAGER
+    private val shipShuffleBag = mutableListOf<Int>()
+    private var lastShuffledShip = StarshipMesh.SHIP_VOYAGER
     private var starshipDecalTex = 0
     private var shipTypeLoc = -1
     private var shipDecalAtlasLoc = -1
@@ -144,18 +169,34 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     private var pendingShipIndex: Int? = null
     private var warpPhase = 0f // 0 = idle, >0 = warping out (0..1), <0 = warping in (-1..0)
     private var warpStreakBoost = 0f
+    private var sporeTransitionActive = false
 
     fun requestShipChange(index: Int) {
         val target = index.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)
         if (target == starshipIndex && warpPhase == 0f) return
         pendingShipIndex = target
+        sporeTransitionActive = (starshipIndex == StarshipMesh.SHIP_DISCOVERY || target == StarshipMesh.SHIP_DISCOVERY)
         if (warpPhase >= 0f) {
             warpPhase = 0.001f
         }
     }
 
     fun cycleStarshipWithWarp(): Int {
-        val next = (starshipIndex + 1) % StarshipMesh.SHIP_COUNT
+        // Never replace a ship target while its warp/spore transition is in flight.
+        // Track metadata can arrive in quick succession and used to overwrite the
+        // pending target, producing apparent back-and-forth ship repeats.
+        if (pendingShipIndex != null || warpPhase != 0f) {
+            return pendingShipIndex ?: starshipIndex
+        }
+
+        if (shipShuffleBag.isEmpty()) {
+            // Shuffle the other ships only. The current vessel cannot reappear
+            // immediately at a bag boundary, even after a long random sequence.
+            shipShuffleBag.addAll((0 until StarshipMesh.SHIP_COUNT).filter { it != starshipIndex })
+            shipShuffleBag.shuffle()
+        }
+        val next = shipShuffleBag.removeAt(0)
+        lastShuffledShip = next
         requestShipChange(next)
         return next
     }
@@ -200,10 +241,24 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
     private var width = 1920f
     private var height = 1080f
+    private var surfaceWidth = 1920
+    private var surfaceHeight = 1080
+    private var renderWidth = 1280
+    private var renderHeight = 720
+    private var offscreenFramebuffer = 0
+    private var offscreenColorTexture = 0
+    private var offscreenDepthBuffer = 0
+    private var offscreenReady = false
+    private var presentationProgram = 0
+    private var presentationTextureLoc = -1
+    private var firstFrameReadySent = false
+    @Volatile var onFirstFrameReady: (() -> Unit)? = null
     private var lastFrameNs = System.nanoTime()
     private var phase = 0f
     private var trailSampleAccum = 0f
     private var smoothedTempoEnergy = 0.25f
+    private var tempoSpeed = 1f
+    private var globalFlowTime = 0f
 
     // Dynamic, high-speed flight state dedicated to Stardust Warp (Voyager helm + variable nacelles)
     private var shipPhase = 0f
@@ -228,6 +283,13 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
+        offscreenFramebuffer = 0
+        offscreenColorTexture = 0
+        offscreenDepthBuffer = 0
+        offscreenReady = false
+        firstFrameReadySent = false
+        presentationProgram = ShaderCompiler.buildProgram(PRESENT_VERTEX_SHADER, PRESENT_FRAGMENT_SHADER)
+        presentationTextureLoc = if (presentationProgram != 0) GLES30.glGetUniformLocation(presentationProgram, "uScene") else -1
 
         Presets.ALL.forEachIndexed { idx, preset ->
             val prog = ShaderCompiler.buildProgram(Presets.VERTEX_SHADER, preset.fragmentShader)
@@ -315,6 +377,8 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             beaconBassLoc = -1; beaconBeatLoc = -1; beaconPaletteLoc = -1
         }
         starshipMesh.init()
+        nx01Model.init()
+        discoveryModel.init()
         starshipDecalTex = runCatching { StarshipDecalAtlas.createAtlasTexture() }.getOrElse { buildDecalAtlasTexture() }
         neonCityRenderer.init()
 
@@ -352,12 +416,125 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
-        GLES30.glViewport(0, 0, w, h)
-        width = w.toFloat()
-        height = h.toFloat()
+        surfaceWidth = w.coerceAtLeast(1)
+        surfaceHeight = h.coerceAtLeast(1)
+        configureOffscreenTarget()
+    }
+
+    private fun configureOffscreenTarget() {
+        offscreenReady = false
+        if (offscreenFramebuffer != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(offscreenFramebuffer), 0)
+        if (offscreenColorTexture != 0) GLES30.glDeleteTextures(1, intArrayOf(offscreenColorTexture), 0)
+        if (offscreenDepthBuffer != 0) GLES30.glDeleteRenderbuffers(1, intArrayOf(offscreenDepthBuffer), 0)
+        offscreenFramebuffer = 0
+        offscreenColorTexture = 0
+        offscreenDepthBuffer = 0
+
+        val scale = minOf(
+            1f,
+            MAX_RENDER_WIDTH.toFloat() / surfaceWidth.toFloat(),
+            MAX_RENDER_HEIGHT.toFloat() / surfaceHeight.toFloat()
+        )
+        renderWidth = (surfaceWidth * scale).toInt().coerceAtLeast(1)
+        renderHeight = (surfaceHeight * scale).toInt().coerceAtLeast(1)
+        width = renderWidth.toFloat()
+        height = renderHeight.toFloat()
+
+        if ((renderWidth < surfaceWidth || renderHeight < surfaceHeight) && presentationProgram != 0) {
+            val textures = IntArray(1)
+            GLES30.glGenTextures(1, textures, 0)
+            offscreenColorTexture = textures[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, offscreenColorTexture)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexImage2D(
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA,
+                renderWidth, renderHeight, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+            )
+
+            val renderbuffers = IntArray(1)
+            GLES30.glGenRenderbuffers(1, renderbuffers, 0)
+            offscreenDepthBuffer = renderbuffers[0]
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, offscreenDepthBuffer)
+            GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT16, renderWidth, renderHeight)
+
+            val framebuffers = IntArray(1)
+            GLES30.glGenFramebuffers(1, framebuffers, 0)
+            offscreenFramebuffer = framebuffers[0]
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, offscreenFramebuffer)
+            GLES30.glFramebufferTexture2D(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, offscreenColorTexture, 0
+            )
+            GLES30.glFramebufferRenderbuffer(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+                GLES30.GL_RENDERBUFFER, offscreenDepthBuffer
+            )
+            offscreenReady = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE
+
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, 0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+
+            if (!offscreenReady) {
+                GLES30.glDeleteFramebuffers(1, intArrayOf(offscreenFramebuffer), 0)
+                GLES30.glDeleteTextures(1, intArrayOf(offscreenColorTexture), 0)
+                GLES30.glDeleteRenderbuffers(1, intArrayOf(offscreenDepthBuffer), 0)
+                offscreenFramebuffer = 0
+                offscreenColorTexture = 0
+                offscreenDepthBuffer = 0
+                renderWidth = surfaceWidth
+                renderHeight = surfaceHeight
+                width = renderWidth.toFloat()
+                height = renderHeight.toFloat()
+            }
+        }
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+    }
+
+    private fun presentFrame() {
+        if (offscreenReady && presentationProgram != 0 && offscreenColorTexture != 0) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(true)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            GLES30.glUseProgram(presentationProgram)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, offscreenColorTexture)
+            if (presentationTextureLoc >= 0) GLES30.glUniform1i(presentationTextureLoc, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            GLES30.glEnableVertexAttribArray(0)
+            GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, quadVertices)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+            GLES30.glDisableVertexAttribArray(0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        }
+
+        if (!firstFrameReadySent) {
+            firstFrameReadySent = true
+            onFirstFrameReady?.invoke()
+        }
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        if (offscreenReady) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, offscreenFramebuffer)
+            GLES30.glViewport(0, 0, renderWidth, renderHeight)
+        } else {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        }
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glDepthMask(true)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
         val now = System.nanoTime()
         val dt = ((now - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
         lastFrameNs = now
@@ -367,35 +544,48 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val mid = audioEngine.mid
         val high = audioEngine.high
         val beat = audioEngine.beat
-        val flowTime = audioEngine.flowTime
+        val flowTime = globalFlowTime
 
-        val instantActivity = (bass * 0.45f + mid * 0.30f + high * 0.25f + beat * 0.55f).coerceIn(0f, 2.0f)
+        val instantActivity = (bass * 0.65f + mid * 0.38f + high * 0.30f + beat * 0.78f).coerceIn(0f, 2.8f)
         val tempoLerp = if (instantActivity > smoothedTempoEnergy) dt * 2.8f else dt * 1.05f
         smoothedTempoEnergy += (instantActivity - smoothedTempoEnergy) * tempoLerp.coerceIn(0f, 1f)
 
-        phase += dt * (0.90f + smoothedTempoEnergy.coerceAtMost(1.45f) * 0.85f)
+        val targetTempoSpeed = if (audioEngine.tempoConfidence >= 0.25f) {
+            (0.72f + (audioEngine.tempoBpm - 60f) / 125f).coerceIn(0.72f, 1.78f)
+        } else {
+            1f
+        }
+        val tempoSpeedLerp = if (targetTempoSpeed > tempoSpeed) dt * 1.8f else dt * 0.85f
+        tempoSpeed += (targetTempoSpeed - tempoSpeed) * tempoSpeedLerp.coerceIn(0f, 1f)
+        val tempoDt = dt * tempoSpeed
+        globalFlowTime += tempoDt
+        if (globalFlowTime > 6283.1853f) globalFlowTime -= 6283.1853f
+
+        phase += tempoDt * (0.90f + smoothedTempoEnergy.coerceAtMost(1.45f) * 0.85f)
         if (phase > 6283.185f) {
             phase -= 6283.185f
         }
 
-        val shipAttack = (dt * 3.2f).coerceIn(0f, 1f)
-        val shipDecay = (dt * 1.6f).coerceIn(0f, 1f)
+        val shipAttack = (dt * 12.0f).coerceIn(0f, 1f)
+        val shipDecay = (dt * 2.6f).coerceIn(0f, 1f)
         shipBass += (bass - shipBass) * if (bass > shipBass) shipAttack else shipDecay
-        shipMid += (mid - shipMid) * if (mid > shipMid) shipAttack else shipDecay
-        shipHigh += (high - shipHigh) * if (high > shipHigh) shipAttack else shipDecay
-        shipBeat += (beat - shipBeat) * if (beat > shipBeat) (dt * 4.5f).coerceIn(0f, 1f) else (dt * 2.1f).coerceIn(0f, 1f)
+        shipMid += (mid - shipMid) * if (mid > shipMid) (dt * 7.0f).coerceIn(0f, 1f) else (dt * 2.5f).coerceIn(0f, 1f)
+        shipHigh += (high - shipHigh) * if (high > shipHigh) (dt * 9.0f).coerceIn(0f, 1f) else (dt * 3.5f).coerceIn(0f, 1f)
+        shipBeat += (beat - shipBeat) * if (beat > shipBeat) (dt * 12.0f).coerceIn(0f, 1f) else (dt * 2.0f).coerceIn(0f, 1f)
 
-        shipPhase += dt * (0.85f + (shipBass * 0.42f + shipMid * 0.24f + shipBeat * 0.30f).coerceAtMost(0.75f))
+        shipPhase += tempoDt * (0.85f + (shipBass * 0.42f + shipMid * 0.24f + shipBeat * 0.30f).coerceAtMost(0.75f))
         if (shipPhase > 6283.185f) {
             shipPhase -= 6283.185f
         }
         // ~3x faster exhilarating warp speed at cruise, surging hard on bass & beat drops!
-        val flowStep = dt * (0.98f + (shipBass * 0.88f + shipBeat * 0.92f + shipMid * 0.35f).coerceAtMost(1.58f))
+        val flowStep = tempoDt * (0.92f + (shipBass * 1.65f + shipBeat * 1.90f + shipMid * 0.65f + shipHigh * 0.28f).coerceAtMost(3.35f))
         shipFlowTime += flowStep
         if (pendingShipIndex != null || warpPhase != 0f) {
             val dtWarp = dt.coerceIn(0f, 0.05f)
+            val discoveryJump = sporeTransitionActive &&
+                (starshipIndex == StarshipMesh.SHIP_DISCOVERY || pendingShipIndex == StarshipMesh.SHIP_DISCOVERY)
             if (warpPhase > 0f) {
-                warpPhase += dtWarp * 1.15f
+                warpPhase += dtWarp * if (discoveryJump) 0.72f else 1.15f
                 warpStreakBoost = (warpStreakBoost + dtWarp * 4.5f).coerceAtMost(3.5f)
                 if (warpPhase >= 1f) {
                     starshipIndex = pendingShipIndex ?: ((starshipIndex + 1) % StarshipMesh.SHIP_COUNT)
@@ -403,11 +593,12 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
                     warpPhase = -1f
                 }
             } else if (warpPhase < 0f) {
-                warpPhase += dtWarp * 1.35f
+                warpPhase += dtWarp * if (discoveryJump) 0.84f else 1.35f
                 warpStreakBoost = (warpStreakBoost - dtWarp * 2.8f).coerceAtLeast(0f)
                 if (warpPhase >= 0f) {
                     warpPhase = 0f
                     warpStreakBoost = 0f
+                    sporeTransitionActive = false
                 }
             }
         } else {
@@ -416,12 +607,14 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         if (shipFlowTime > 6283.1853f) {
             shipFlowTime -= 6283.1853f
         }
+        // Keep the starfield phase continuous. Wrapping at 1.0 caused the
+        // exact same star catalogue to replay every few seconds, which made
+        // forward travel visibly snap back to its starting pattern.
+        // The shader uses fract() for its coordinates, so a monotonic phase
+        // gives effectively endless travel without recycling a short loop.
         starFlowPhase += flowStep * 0.48f
-        if (starFlowPhase >= 1f) {
-            starFlowPhase -= floor(starFlowPhase)
-        }
         // Variable-geometry pylons smoothly sweep higher (~24 deg cruise -> ~39 deg full warp boost!)
-        val targetNacAngle = (0.42f + shipBass * 0.14f + shipBeat * 0.14f + shipMid * 0.05f).coerceIn(0.40f, 0.68f)
+        val targetNacAngle = (0.42f + shipBass * 0.24f + shipBeat * 0.24f + shipMid * 0.09f).coerceIn(0.40f, 0.88f)
         nacelleAngleRad += (targetNacAngle - nacelleAngleRad) * (dt * 3.2f).coerceIn(0f, 1f)
 
         val presetIdx = activePresetIndex.coerceIn(0, programs.lastIndex)
@@ -430,7 +623,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             neonCityRenderer.draw(
                 viewW = width.toInt().coerceAtLeast(1),
                 viewH = height.toInt().coerceAtLeast(1),
-                dt = dt,
+                dt = tempoDt,
                 timeSec = flowTime,
                 bass = bass,
                 mid = mid,
@@ -438,17 +631,20 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
                 beat = beat,
                 palette = palette
             )
+            presentFrame()
             return
         }
         val program = programs[presetIdx]
-        if (program == 0) return
+        if (program == 0) {
+            presentFrame()
+            return
+        }
 
-        // Always re-enable depth write before clearing color + depth buffers
+        // Establish the background-pass state. The color/depth buffers were cleared at frame start.
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glDisable(GLES30.GL_BLEND)
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         // Compute Stardust Warp hero chase camera once so background starfield & 3D mesh align 1:1
         val isStardust = (presetIdx == STARDUST_PRESET_INDEX)
@@ -464,7 +660,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         if (isStardust) {
             if (beat > 0.36f && (beat - prevRawBeat) > 0.12f && timeSinceLastRingSec >= 0.95f) {
                 shockRingAge[nextShockRingIdx] = 0f
-                shockRingAmp[nextShockRingIdx] = beat.coerceIn(0.35f, 0.95f)
+                shockRingAmp[nextShockRingIdx] = (0.78f + beat * 0.42f).coerceIn(0.78f, 1.35f)
                 nextShockRingIdx = (nextShockRingIdx + 1) % MAX_SHOCK_RINGS
                 timeSinceLastRingSec = 0f
             }
@@ -511,22 +707,30 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             val t = shipPhase * 0.48f
             val eps = 0.05f
 
-            // Non-linear sweeping flight path (multi-harmonic yaw & pitch carving gentle curves)
-            val shipYaw = 0.34f * sin(t * 0.24f) + 0.14f * sin(t * 0.43f + 1.1f)
-            val shipPitch = 0.14f * sin(t * 0.18f + 0.5f) + 0.06f * cos(t * 0.33f)
-            val nextYaw = 0.34f * sin((t + eps) * 0.24f) + 0.14f * sin((t + eps) * 0.43f + 1.1f)
-            val nextPitch = 0.14f * sin((t + eps) * 0.18f + 0.5f) + 0.06f * cos((t + eps) * 0.33f)
+            // Mostly steady forward flight. Small heading corrections prevent a
+            // fixed-screen look, but avoid the continuous sweeping turn that made
+            // every ship appear to circle and hold a permanent bank.
+            val discoverySporeLock = sporeTransitionActive && (starshipIndex == StarshipMesh.SHIP_DISCOVERY || pendingShipIndex == StarshipMesh.SHIP_DISCOVERY)
+            val shipYaw = 0.075f * sin(t * 0.115f) + 0.028f * sin(t * 0.21f + 1.1f)
+            val shipPitch = 0.035f * sin(t * 0.095f + 0.5f) + 0.014f * cos(t * 0.17f)
+            val nextYaw = 0.075f * sin((t + eps) * 0.115f) + 0.028f * sin((t + eps) * 0.21f + 1.1f)
+            val nextPitch = 0.035f * sin((t + eps) * 0.095f + 0.5f) + 0.014f * cos((t + eps) * 0.17f)
             val yawRate = (nextYaw - shipYaw) / eps
             val pitchRate = (nextPitch - shipPitch) / eps
 
-            // Bank gracefully INTO every turn (+yaw turns nose left/+X => negative roll dips port/+X wing!)
-            val shipRoll = (-yawRate * 2.8f).coerceIn(-0.56f, 0.56f)
+            // Gentle alternating flight banks. This is independent of the camera orbit:
+            // the ship leans into broad course corrections, then eases naturally upright.
+            // The low-frequency roll avoids a permanent turn or a rapid music-driven wobble.
+            val bankWave = sin(t * 0.235f + 0.35f)
+            val shipRoll = (bankWave * 0.145f + (-yawRate * 0.42f))
+                .coerceIn(-0.19f, 0.19f)
 
-            // Smooth curved plasma wake trailing behind the ship's turn rate
-            val targetCurveX = (-yawRate * 4.4f).coerceIn(-1.15f, 1.15f)
-            val targetCurveY = (pitchRate * 4.0f).coerceIn(-0.75f, 0.75f)
-            turnCurveX += (targetCurveX - turnCurveX) * (dt * 4.0f).coerceIn(0f, 1f)
-            turnCurveY += (targetCurveY - turnCurveY) * (dt * 4.0f).coerceIn(0f, 1f)
+            // Keep the exhaust wake almost straight during ordinary flight.
+            // Large turn-curve values made the nacelle ribbons flare sideways.
+            val targetCurveX = (-yawRate * 1.15f).coerceIn(-0.16f, 0.16f)
+            val targetCurveY = (pitchRate * 1.10f).coerceIn(-0.10f, 0.10f)
+            turnCurveX += (targetCurveX - turnCurveX) * (dt * 2.8f).coerceIn(0f, 1f)
+            turnCurveY += (targetCurveY - turnCurveY) * (dt * 2.8f).coerceIn(0f, 1f)
 
             // Build ship heading matrix (without roll) for orbiting chase camera framing
             Matrix.setIdentityM(headRotMatrix, 0)
@@ -534,7 +738,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             Matrix.rotateM(headRotMatrix, 0, Math.toDegrees((-shipPitch).toDouble()).toFloat(), 1f, 0f, 0f)
 
             // Build full banked ship model matrix (surge slightly forward on bass/beat drops)
-            val surgeZ = (shipBass * 0.14f + shipBeat * 0.12f).coerceAtMost(0.32f)
+            val surgeZ = (shipBass * 0.22f + shipBeat * 0.24f).coerceAtMost(0.48f)
             Matrix.setIdentityM(shipModelMatrix, 0)
             Matrix.rotateM(shipModelMatrix, 0, Math.toDegrees(shipYaw.toDouble()).toFloat(), 0f, 1f, 0f)
             Matrix.rotateM(shipModelMatrix, 0, Math.toDegrees((-shipPitch).toDouble()).toFloat(), 1f, 0f, 0f)
@@ -544,7 +748,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             shipModelMatrix[12] = sfx * surgeZ
             shipModelMatrix[13] = sfy * surgeZ
             shipModelMatrix[14] = sfz * surgeZ
-            if (warpPhase != 0f) {
+            if (warpPhase != 0f && starshipIndex != StarshipMesh.SHIP_DISCOVERY) {
                 val progress = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else (1f + warpPhase).coerceIn(0f, 1f)
                 val warpScaleZ = if (warpPhase > 0f) {
                     1f + progress * progress * 14.0f
@@ -577,29 +781,37 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             warpUpX = shipModelMatrix[4]; warpUpY = shipModelMatrix[5]; warpUpZ = shipModelMatrix[6]
             warpFwdX = sfx; warpFwdY = sfy; warpFwdZ = sfz
 
-            // Dynamic orbiting chase camera swinging smoothly around the aft hemisphere
-            val camAz = 0.52f * sin(t * 0.16f + 0.4f) + 0.18f * cos(t * 0.29f)
-            val camEl = 0.14f + 0.24f * sin(t * 0.19f + 1.0f) - 0.06f * sin(t * 0.08f)
+            // Slow, continuous showcase orbit: aft -> side -> bow -> side -> aft.
+            // A cosine path reaches both ends with zero velocity, so there is no snap-back.
+            // It deliberately uses the heading-only matrix, not the ship's banked matrix.
+            val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
-            val camDist = baseCamDist - 0.42f * sin(t * 0.26f) - shipBeat * 0.12f
+            val camDist = baseCamDist * if (isDiscoveryView) 0.92f else 0.98f
+            val orbitProgress = 0.5f - 0.5f * cos(shipPhase * 0.045f)
+            val orbitAngle = orbitProgress * PI.toFloat()
+            val camEl = 0.13f + 0.025f * sin(t * 0.19f)
+            val cameraDriftX = sin(t * 0.31f) * camDist * 0.035f
+            val cameraDriftY = sin(t * 0.23f + 0.8f) * camDist * 0.018f
+            val ox = sin(orbitAngle) * camDist + cameraDriftX
+            val oy = sin(camEl) * camDist + cameraDriftY
+            val oz = -cos(orbitAngle) * cos(camEl) * camDist
 
-            val ox = sin(camAz) * cos(camEl) * camDist
-            val oy = sin(camEl) * camDist
-            val oz = -cos(camAz) * cos(camEl) * camDist
+            // Restrained audio-linked camera float, not a shake or a forced turn.
+            val shakeMag = (shipBass * shipBass * 0.0012f + shipBeat * 0.0010f).coerceAtMost(0.0028f)
+            val shakeX = sin(shipPhase * 1.7f) * shakeMag
+            val shakeY = cos(shipPhase * 1.3f) * shakeMag * 0.45f
 
-            val shakeMag = (shipBass * shipBass * 0.008f + shipBeat * 0.008f).coerceAtMost(0.018f)
-            val shakeX = sin(shipPhase * 22.0f) * shakeMag
-            val shakeY = cos(shipPhase * 27.0f) * shakeMag * 0.8f
-
-            // Rotate aft offset by ship heading (without full ship roll so banking clearly pops!)
+            // Camera orbit is transformed by ship heading only; ship roll remains visible
+            // as a separate manoeuvre and cannot drag the camera around with it.
             camPosX = headRotMatrix[0] * ox + headRotMatrix[4] * oy + headRotMatrix[8] * oz + shakeX
             camPosY = headRotMatrix[1] * ox + headRotMatrix[5] * oy + headRotMatrix[9] * oz + shakeY
             camPosZ = headRotMatrix[2] * ox + headRotMatrix[6] * oy + headRotMatrix[10] * oz
 
-            // Lead aim smoothly across frame so Voyager weaves dynamically instead of staying dead-center
-            val lx = -0.82f * sin(t * 0.22f) - sin(camAz) * 0.20f
-            val ly = -0.22f * sin(t * 0.17f + 0.9f) + 0.08f
-            val lz = 0.38f
+            // Keep the look target just ahead of the ship so the orbit reveals the bow
+            // without changing the ship's own direction of travel.
+            val lx = 0f
+            val ly = 0.055f
+            val lz = 0.42f
             val targetX = headRotMatrix[0] * lx + headRotMatrix[4] * ly + headRotMatrix[8] * lz
             val targetY = headRotMatrix[1] * lx + headRotMatrix[5] * ly + headRotMatrix[9] * lz
             val targetZ = headRotMatrix[2] * lx + headRotMatrix[6] * ly + headRotMatrix[10] * lz
@@ -621,18 +833,15 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
             val u0y = r0z * fwdX - r0x * fwdZ
             val u0z = r0x * fwdY - r0y * fwdX
 
-            // Follow only ~20% of ship roll so you dramatically see Voyager lean into curves
-            val camRoll = shipRoll * 0.20f
-            val cr = cos(camRoll)
-            val sr = sin(camRoll)
-            rightX = r0x * cr + u0x * sr
-            rightY = r0y * cr + u0y * sr
-            rightZ = r0z * cr + u0z * sr
-            upX = -r0x * sr + u0x * cr
-            upY = -r0y * sr + u0y * cr
-            upZ = -r0z * sr + u0z * cr
+            // World-up horizon lock. Camera roll is deliberately zero during cruise.
+            rightX = r0x
+            rightY = r0y
+            rightZ = r0z
+            upX = u0x
+            upY = u0y
+            upZ = u0z
 
-            val baseFovScale = (1.54f - shipBeat * 0.055f - shipBass * 0.035f).coerceIn(1.36f, 1.72f)
+            val baseFovScale = (1.54f - shipBeat * 0.105f - shipBass * 0.075f).coerceIn(1.28f, 1.72f)
             val baseFovYDeg = Math.toDegrees(2.0 * atan((0.5 / baseFovScale).toDouble())).toFloat()
             val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.35f)
             val fovYDeg = if (aspect < 1.0f) {
@@ -656,7 +865,10 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         }
 
         // 1. Fullscreen background shader pass (no depth writes!)
-        val u = programUniforms[presetIdx] ?: return
+        val u = programUniforms[presetIdx] ?: run {
+            presentFrame()
+            return
+        }
         GLES30.glDepthMask(false)
         GLES30.glUseProgram(program)
 
@@ -722,7 +934,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
         // 2. Preset-specific native 3D / particle foreground passes
         if (presetIdx == FIREFLY_PRESET_INDEX && fireflyParticleProgram != 0 && fireflyVboId != 0) {
-            renderFireflyParticles(dt, bass, mid, high, beat, palette)
+            renderFireflyParticles(tempoDt, bass, mid, high, beat, palette)
         } else if (isStardust && starshipProgram != 0 && warpTrailProgram != 0 && beaconProgram != 0) {
             renderStardustShip(
                 camPosX, camPosY, camPosZ,
@@ -731,6 +943,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
                 shipPhase, shipFlowTime, shipBass, shipMid, shipHigh, shipBeat, palette
             )
         }
+        presentFrame()
     }
 
     private fun renderStardustShip(
@@ -747,6 +960,14 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         val sinPhase15 = sin(shipPhase * 1.5f)
         val effectiveBass = (bass + warpStreakBoost * 0.25f).coerceAtMost(2.5f)
         val effectiveBeat = (beat + warpStreakBoost * 0.35f).coerceAtMost(2.5f)
+        val isNX01 = starshipIndex == StarshipMesh.SHIP_ENTERPRISE_NX01
+        val isDiscovery = starshipIndex == StarshipMesh.SHIP_DISCOVERY
+
+        // Keep the flight matrix untouched for the warp background. The imported
+        // NX-01 asset is normalized to one unit bow-to-stern, so scale only its render matrix.
+        System.arraycopy(shipModelMatrix, 0, shipRenderMatrix, 0, 16)
+        if (isNX01) Matrix.scaleM(shipRenderMatrix, 0, 2.95f, 2.95f, 2.95f)
+        if (isDiscovery) Matrix.scaleM(shipRenderMatrix, 0, 0.0045f, 0.0045f, 0.0045f)
 
         // Pass A: Opaque 3D Starship hull (depth write + backface culling!)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -757,30 +978,72 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         GLES30.glFrontFace(GLES30.GL_CCW)
         GLES30.glDisable(GLES30.GL_BLEND)
 
-        GLES30.glUseProgram(starshipProgram)
-        if (shipViewProjLoc >= 0) GLES30.glUniformMatrix4fv(shipViewProjLoc, 1, false, viewProjMatrix, 0)
-        if (shipModelLoc >= 0) GLES30.glUniformMatrix4fv(shipModelLoc, 1, false, shipModelMatrix, 0)
-        if (shipNacelleCSLoc >= 0) GLES30.glUniform2f(shipNacelleCSLoc, nacCos, nacSin)
-        if (shipCamPosLoc >= 0) GLES30.glUniform3f(shipCamPosLoc, camPosX, camPosY, camPosZ)
-        if (shipSinPhase15Loc >= 0) GLES30.glUniform1f(shipSinPhase15Loc, sinPhase15)
-        if (shipFlowTimeLoc >= 0) GLES30.glUniform1f(shipFlowTimeLoc, flowTime)
-        if (shipBassLoc >= 0) GLES30.glUniform1f(shipBassLoc, effectiveBass)
-        if (shipMidLoc >= 0) GLES30.glUniform1f(shipMidLoc, mid)
-        if (shipHighLoc >= 0) GLES30.glUniform1f(shipHighLoc, high)
-        if (shipBeatLoc >= 0) GLES30.glUniform1f(shipBeatLoc, effectiveBeat)
-        if (shipPaletteLoc >= 0) GLES30.glUniform3fv(shipPaletteLoc, 4, palette, 0)
-        if (shipTypeLoc >= 0) GLES30.glUniform1f(shipTypeLoc, starshipIndex.toFloat())
-        if (starshipDecalTex != 0 && shipDecalAtlasLoc >= 0) {
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, starshipDecalTex)
-            GLES30.glUniform1i(shipDecalAtlasLoc, 1)
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        }
-        if (warpPhase <= 0.92f) {
-            starshipMesh.drawHull(starshipIndex)
+        if (warpPhase <= 0.92f || isDiscovery) {
+            if (isDiscovery) {
+                val sporeAmount = if (warpPhase > 0f) warpPhase.coerceIn(0f, 1f) else if (warpPhase < 0f) (1f + warpPhase).coerceIn(0f, 1f) else 0f
+                val easedSpin = sporeAmount * sporeAmount * (3f - 2f * sporeAmount)
+                val spinDegrees = easedSpin * 720f
+                // Fade the hull itself through the incoming spore cloud instead of
+                // revealing it in one frame when the warp phase returns to idle.
+                fun smoothFade(value: Float, edge0: Float, edge1: Float): Float {
+                    val t = ((value - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+                    return t * t * (3f - 2f * t)
+                }
+                val shipOpacity = when {
+                    warpPhase < 0f -> smoothFade(1f + warpPhase, 0.12f, 0.88f)
+                    warpPhase > 0f -> 1f - smoothFade(warpPhase, 0.08f, 0.92f)
+                    else -> 1f
+                }
+                val needsTransparency = sporeAmount > 0.001f || shipOpacity < 0.999f
+                if (needsTransparency) {
+                    GLES30.glEnable(GLES30.GL_BLEND)
+                    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                    GLES30.glDepthMask(false)
+                }
+                discoveryModel.draw(viewProjMatrix, shipRenderMatrix, camPosX, camPosY, camPosZ, flowTime, sporeAmount, spinDegrees, shipOpacity)
+                if (needsTransparency) {
+                    GLES30.glDisable(GLES30.GL_BLEND)
+                    GLES30.glDepthMask(true)
+                }
+            } else if (isNX01) {
+                // Gemini's multi-part NX-01 mesh and PBR maps are rendered by their own
+                // material-aware pipeline; no Discovery geometry or legacy decals involved.
+                // The imported NX-01 contains thin swept pylon surfaces with
+                // mixed source winding. Back-face culling made those supports vanish
+                // at some orbit angles, visually detaching the nacelles. Render this
+                // multi-part asset two-sided; restore culling for the other passes.
+                GLES30.glDisable(GLES30.GL_CULL_FACE)
+                nx01Model.draw(
+                    viewProjMatrix, shipRenderMatrix,
+                    camPosX, camPosY, camPosZ,
+                    flowTime, effectiveBass, effectiveBeat
+                )
+                GLES30.glEnable(GLES30.GL_CULL_FACE)
+            } else {
+                GLES30.glUseProgram(starshipProgram)
+                if (shipViewProjLoc >= 0) GLES30.glUniformMatrix4fv(shipViewProjLoc, 1, false, viewProjMatrix, 0)
+                if (shipModelLoc >= 0) GLES30.glUniformMatrix4fv(shipModelLoc, 1, false, shipRenderMatrix, 0)
+                if (shipNacelleCSLoc >= 0) GLES30.glUniform2f(shipNacelleCSLoc, nacCos, nacSin)
+                if (shipCamPosLoc >= 0) GLES30.glUniform3f(shipCamPosLoc, camPosX, camPosY, camPosZ)
+                if (shipSinPhase15Loc >= 0) GLES30.glUniform1f(shipSinPhase15Loc, sinPhase15)
+                if (shipFlowTimeLoc >= 0) GLES30.glUniform1f(shipFlowTimeLoc, flowTime)
+                if (shipBassLoc >= 0) GLES30.glUniform1f(shipBassLoc, effectiveBass)
+                if (shipMidLoc >= 0) GLES30.glUniform1f(shipMidLoc, mid)
+                if (shipHighLoc >= 0) GLES30.glUniform1f(shipHighLoc, high)
+                if (shipBeatLoc >= 0) GLES30.glUniform1f(shipBeatLoc, effectiveBeat)
+                if (shipPaletteLoc >= 0) GLES30.glUniform3fv(shipPaletteLoc, 4, palette, 0)
+                if (shipTypeLoc >= 0) GLES30.glUniform1f(shipTypeLoc, starshipIndex.toFloat())
+                if (starshipDecalTex != 0 && shipDecalAtlasLoc >= 0) {
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, starshipDecalTex)
+                    GLES30.glUniform1i(shipDecalAtlasLoc, 1)
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                }
+                starshipMesh.drawHull(starshipIndex)
+            }
         }
 
-        // Pass B: Additive 3D camera-facing curved warp trail ribbons & impulse plumes (depth occluded!)
+        // Pass B: Additive 3D camera-facing curved warp trail ribbons & impulse plumes.
         GLES30.glDepthMask(false)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -788,7 +1051,11 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
 
         GLES30.glUseProgram(warpTrailProgram)
         if (trailViewProjLoc >= 0) GLES30.glUniformMatrix4fv(trailViewProjLoc, 1, false, viewProjMatrix, 0)
-        if (trailModelLoc >= 0) GLES30.glUniformMatrix4fv(trailModelLoc, 1, false, shipModelMatrix, 0)
+        // Discovery's imported hull uses large GLB source units, while procedural
+        // exhaust anchors are normalized. Do not shrink its trails with the hull.
+        if (trailModelLoc >= 0) GLES30.glUniformMatrix4fv(
+            trailModelLoc, 1, false, if (isDiscovery) shipModelMatrix else shipRenderMatrix, 0
+        )
         if (trailNacelleCSLoc >= 0) GLES30.glUniform2f(trailNacelleCSLoc, nacCos, nacSin)
         if (trailTurnCurveLoc >= 0) GLES30.glUniform2f(trailTurnCurveLoc, turnCurveX, turnCurveY)
         if (trailCamPosLoc >= 0) GLES30.glUniform3f(trailCamPosLoc, camPosX, camPosY, camPosZ)
@@ -800,10 +1067,12 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         if (trailShipTypeLoc >= 0) GLES30.glUniform1f(trailShipTypeLoc, starshipIndex.toFloat())
         starshipMesh.drawTrails(starshipIndex)
 
-        // Pass C: Additive depth-occluded navigation beacons, strobes & nozzle core flares
+        // Pass C: Additive depth-occluded navigation beacons and nozzle core flares.
         GLES30.glUseProgram(beaconProgram)
         if (beaconViewProjLoc >= 0) GLES30.glUniformMatrix4fv(beaconViewProjLoc, 1, false, viewProjMatrix, 0)
-        if (beaconModelLoc >= 0) GLES30.glUniformMatrix4fv(beaconModelLoc, 1, false, shipModelMatrix, 0)
+        if (beaconModelLoc >= 0) GLES30.glUniformMatrix4fv(
+            beaconModelLoc, 1, false, if (isDiscovery) shipModelMatrix else shipRenderMatrix, 0
+        )
         if (beaconNacelleCSLoc >= 0) GLES30.glUniform2f(beaconNacelleCSLoc, nacCos, nacSin)
         if (beaconCamRightLoc >= 0) GLES30.glUniform3f(beaconCamRightLoc, rightX, rightY, rightZ)
         if (beaconCamUpLoc >= 0) GLES30.glUniform3f(beaconCamUpLoc, upX, upY, upZ)
@@ -815,7 +1084,7 @@ class AuroraGLRenderer(private val audioEngine: AudioEngine) : GLSurfaceView.Ren
         if (beaconShipTypeLoc >= 0) GLES30.glUniform1f(beaconShipTypeLoc, starshipIndex.toFloat())
         starshipMesh.drawBeacons(starshipIndex)
 
-        // Restore clean defaults for subsequent frames & preset switches
+        // Restore clean defaults for subsequent frames and preset switches.
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)

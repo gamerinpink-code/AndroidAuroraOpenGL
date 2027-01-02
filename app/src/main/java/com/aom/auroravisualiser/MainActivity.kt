@@ -64,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioEngine: AudioEngine
     private lateinit var glView: AuroraGLSurfaceView
     private lateinit var hudLabel: TextView
+    private lateinit var fleetIdentityLabel: FleetIdentityHudView
     private lateinit var hudPopupRoot: FrameLayout
     private lateinit var hudPopupText: TextView
     private lateinit var hudPopup: PopupWindow
@@ -74,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
     private lateinit var splashOverlay: SplashOverlayView
+    private lateinit var startupCurtain: View
     private lateinit var gestureDetector: GestureDetector
 
     // v31 translucent OLED control panel overlay (touch + TV D-pad friendly)
@@ -124,12 +126,13 @@ class MainActivity : AppCompatActivity() {
     private var splashResumeTickMs = 0L
     private var splashActiveElapsedMs = 0L
     private var splashMinAfterPermMs = 0L
+    @Volatile private var rendererFirstFrameReady = false
 
     private val splashDurationMs = 2650L
     private val splashPostPermHoldMs = 1250L
     private val splashFadeMs = 650L
-    private val postSplashHudHoldMs = 7000L
-    private val hudHoldMs = 4500L
+    private val postSplashHudHoldMs = 5000L
+    private val hudHoldMs = 5000L
     private val hudFadeMs = 600L
     private val controlPanelAutoHideMs = 8000L
 
@@ -163,6 +166,15 @@ class MainActivity : AppCompatActivity() {
 
     private val hudHideRunnable = Runnable {
         val token = hudAnimToken
+        if (::fleetIdentityLabel.isInitialized && fleetIdentityLabel.visibility == View.VISIBLE) {
+            fleetIdentityLabel.animate().cancel()
+            fleetIdentityLabel.animate().alpha(0f).setDuration(hudFadeMs).withEndAction {
+                if (hudAnimToken == token) {
+                    fleetIdentityLabel.alpha = 0f
+                    fleetIdentityLabel.visibility = View.GONE
+                }
+            }.start()
+        }
         if (!usingPopupFallback && ::hudPopup.isInitialized && hudPopup.isShowing) {
             hudPopupText.animate().cancel()
             hudPopupText.animate()
@@ -196,12 +208,24 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean("prompted_notif_access", true).apply()
             notifSettingsLaunched = true
             try {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                val component = ComponentName(this, NowPlayingListenerService::class.java)
+                val detailIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component)
+                    }
+                } else {
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                }
+                startActivity(detailIntent)
             } catch (_: Exception) {
-                completePermissionsAndHoldSplash()
+                try {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (_: Exception) {
+                    beginAudioPermissionStep()
+                }
             }
         } else if (!splashDone && waitingForNotifSettings) {
-            completePermissionsAndHoldSplash()
+            beginAudioPermissionStep()
         }
     }
 
@@ -225,8 +249,14 @@ class MainActivity : AppCompatActivity() {
 
         audioEngine = AudioEngine()
         glView = AuroraGLSurfaceView(this, audioEngine).apply {
-            // Warm up shaders with a single frame behind the splash, then stay idle until fade-out
+            // Render one prepared frame behind the startup sequence, then animate continuously.
             renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        }
+        glView.renderer.onFirstFrameReady = {
+            mainHandler.post {
+                rendererFirstFrameReady = true
+                scheduleSplashDismissIfReady()
+            }
         }
         lastInputWasTouch = !isTelevisionDevice()
         setupTouchControls()
@@ -293,13 +323,17 @@ class MainActivity : AppCompatActivity() {
 
         // Transparent, borderless centered "NO AUDIO DETECTED" banner
         noAudioBanner = TextView(this).apply {
-            text = "NO AUDIO DETECTED"
-            setTextColor(Color.argb(220, 255, 255, 255))
-            background = null
-            setShadowLayer(10f, 0f, 2f, Color.argb(230, 0, 0, 0))
-            textSize = 19f
-            letterSpacing = 0.12f
-            typeface = Typeface.DEFAULT_BOLD
+            text = "AUDIO INPUT  /  WAITING"
+            setTextColor(Color.rgb(168, 226, 245))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(218, 4, 12, 25))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), Color.argb(190, 255, 166, 78))
+            }
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            textSize = 11.5f
+            letterSpacing = 0.07f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
             alpha = 0f
         }
@@ -353,6 +387,17 @@ class MainActivity : AppCompatActivity() {
             addView(trackArtistView)
         }
 
+        fleetIdentityLabel = FleetIdentityHudView(
+            this,
+            if (isTelevisionDevice()) dp(340) else dp(304),
+            if (isTelevisionDevice()) dp(104) else dp(94)
+        ).apply {
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = false
+            setOnClickListener { changeFleetShip() }
+        }
+
         // Transparent, borderless Now Playing overlay centered at the top (auto-fades after 5 seconds)
         nowPlayingCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -372,9 +417,19 @@ class MainActivity : AppCompatActivity() {
         // Build v31 control panel overlay
         buildControlPanel()
 
+        // Opaque black cover prevents the live renderer/HUD flashing through while
+        // Android permission screens are opened and returned from. The animated AoM
+        // splash itself is still shown only after the permission sequence has completed.
+        startupCurtain = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isClickable = true
+            isFocusable = true
+        }
+
         // Lightweight OLED AoM Splash Screen (pure #000000 background + ring + pre-baked glow)
         splashOverlay = SplashOverlayView(this).apply {
             alpha = 1f
+            visibility = View.INVISIBLE
             setProgressTarget(splashDurationMs / 1000f)
             setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -407,8 +462,20 @@ class MainActivity : AppCompatActivity() {
             addView(noAudioBanner, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            ))
+                Gravity.TOP or Gravity.END
+            ).apply {
+                val edge = if (isTelevisionDevice()) dp(42) else dp(14)
+                setMargins(edge, edge, edge, 0)
+            })
+            addView(fleetIdentityLabel, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            ).apply {
+                val hMargin = if (isTelevisionDevice()) dp(42) else dp(14)
+                val tMargin = if (isTelevisionDevice()) dp(42) else dp(14)
+                setMargins(hMargin, tMargin, hMargin, 0)
+            })
             addView(hudLabel, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -419,6 +486,10 @@ class MainActivity : AppCompatActivity() {
                 setMargins(hMargin, 0, hMargin, bMargin)
             })
             addView(controlBackdrop, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            addView(startupCurtain, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
@@ -710,12 +781,17 @@ class MainActivity : AppCompatActivity() {
     private fun createHudTextView(): TextView {
         val isTv = isTelevisionDevice()
         return TextView(this).apply {
-            setTextColor(Color.WHITE)
-            background = null
-            setShadowLayer(10f, 0f, 2f, Color.argb(245, 0, 0, 0))
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            setLineSpacing(dp(3).toFloat(), 1.0f)
-            textSize = if (isTv) 17f else 13.5f
+            setTextColor(Color.rgb(218, 238, 248))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(205, 4, 10, 22))
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), Color.argb(115, 76, 190, 225))
+            }
+            setShadowLayer(5f, 0f, 1f, Color.argb(150, 0, 0, 0))
+            setPadding(dp(11), dp(7), dp(11), dp(7))
+            setLineSpacing(dp(2).toFloat(), 1.0f)
+            textSize = if (isTv) 14f else 11.5f
+            maxWidth = dp(if (isTv) 680 else 520)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             isClickable = false
             isFocusable = false
@@ -816,18 +892,25 @@ class MainActivity : AppCompatActivity() {
     private fun handleFirstPermissionResolved() {
         permissionDialogActive = false
         pausedForPermission = false
-        if (shouldPromptNotificationAccess()) {
-            waitingForNotifSettings = true
-            pausedForNotifSettings = false
-            notifSettingsLaunched = false
-            splashOverlay.showWaitingHeroFrame(progress = 0.65f)
-            if (isActivityResumed && !notifSettingsLaunchScheduled) {
-                notifSettingsLaunchScheduled = true
-                mainHandler.removeCallbacks(notifPromptRunnable)
-                mainHandler.postDelayed(notifPromptRunnable, 450L)
-            }
-        } else {
+        completePermissionsAndHoldSplash()
+    }
+
+    // The startup sequence asks for Notification Access first, then the
+    // microphone runtime permission after Android Settings returns.
+    private fun beginAudioPermissionStep() {
+        waitingForNotifSettings = false
+        pausedForNotifSettings = false
+        notifSettingsLaunched = false
+        notifSettingsLaunchScheduled = false
+        mainHandler.removeCallbacks(notifPromptRunnable)
+
+        if (hasRecordAudioPermission()) {
+            audioEngine.start()
             completePermissionsAndHoldSplash()
+        } else if (!permissionDialogActive) {
+            permissionDialogActive = true
+            splashOverlay.showWaitingHeroFrame(progress = 0.32f)
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
     }
 
@@ -842,16 +925,22 @@ class MainActivity : AppCompatActivity() {
 
         splashPostPermMode = true
         splashMinAfterPermMs = splashActiveElapsedMs
+        splashOverlay.alpha = 1f
+        splashOverlay.scaleX = 1f
+        splashOverlay.scaleY = 1f
+        splashOverlay.visibility = View.VISIBLE
         splashOverlay.setPermissionResolved(splashPostPermHoldMs / 1000f)
+        startupCurtain.visibility = View.GONE
 
         if (isActivityResumed && !splashDone) {
+            if (splashResumeTickMs == 0L) splashResumeTickMs = SystemClock.elapsedRealtime()
             splashOverlay.startAnimation()
             scheduleSplashDismissIfReady()
         }
     }
 
     private fun scheduleSplashDismissIfReady() {
-        if (splashDone || splashDismissing || permissionDialogActive || waitingForNotifSettings || !isActivityResumed) return
+        if (splashDone || splashDismissing || permissionDialogActive || waitingForNotifSettings || !isActivityResumed || !rendererFirstFrameReady || !splashPostPermMode) return
         if (splashResumeImmediate) {
             splashResumeImmediate = false
             dismissSplash(quick = true)
@@ -872,8 +961,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun dismissSplash(quick: Boolean) {
         if (splashDone || splashDismissing || !::splashOverlay.isInitialized) return
-        if (!isActivityResumed) {
-            splashResumeImmediate = true
+        if (!isActivityResumed || !rendererFirstFrameReady || !splashPostPermMode) {
+            splashResumeImmediate = quick
             return
         }
         splashDismissing = true
@@ -1010,7 +1099,11 @@ class MainActivity : AppCompatActivity() {
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 lastInputWasTouch = true
-                toggleControlPanel()
+                if (isStardustWarpActive() && e.x >= glView.width * 0.78f) {
+                    changeFleetShip()
+                } else {
+                    toggleControlPanel()
+                }
                 return true
             }
 
@@ -1038,7 +1131,9 @@ class MainActivity : AppCompatActivity() {
                 if (abs(dx) > abs(dy)) {
                     if (abs(dx) >= minSwipeDist && abs(velocityX) >= minSwipeVel) {
                         lastInputWasTouch = true
-                        if (dx < 0f) nextPreset() else prevPreset()
+                        if (isStardustWarpActive() && e1.x >= glView.width * 0.78f) {
+                            changeFleetShip()
+                        } else if (dx < 0f) nextPreset() else prevPreset()
                         return true
                     }
                 } else {
@@ -1069,9 +1164,7 @@ class MainActivity : AppCompatActivity() {
             val isFirstTrack = lastTrackKey == null
             lastTrackKey = trackKey
             if (!isFirstTrack && Presets.ALL.getOrNull(presetIdx)?.name?.contains("Stardust", ignoreCase = true) == true) {
-                glView.queueEvent {
-                    glView.renderer.cycleStarshipWithWarp()
-                }
+                cycleFleetShipAfterTrackChange()
             }
         }
         if (!::nowPlayingCard.isInitialized) return
@@ -1108,22 +1201,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensurePermissions() {
-        if (hasRecordAudioPermission()) {
-            permissionDialogActive = false
-            pausedForPermission = false
-            audioEngine.start()
-            if (shouldPromptNotificationAccess()) {
-                waitingForNotifSettings = true
-                pausedForNotifSettings = false
-                notifSettingsLaunched = false
-                notifSettingsLaunchScheduled = true
-                mainHandler.removeCallbacks(notifPromptRunnable)
-                mainHandler.postDelayed(notifPromptRunnable, 1000L)
-            }
+        if (shouldPromptNotificationAccess()) {
+            waitingForNotifSettings = true
+            pausedForNotifSettings = false
+            notifSettingsLaunched = false
+            notifSettingsLaunchScheduled = true
+            mainHandler.removeCallbacks(notifPromptRunnable)
+            mainHandler.post(notifPromptRunnable)
         } else {
-            permissionDialogActive = true
-            splashOverlay.showWaitingHeroFrame(progress = 0.32f)
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+            beginAudioPermissionStep()
         }
     }
 
@@ -1215,7 +1301,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 handleFirstPermissionResolved()
             } else if (waitingForNotifSettings && pausedForNotifSettings) {
-                completePermissionsAndHoldSplash()
+                beginAudioPermissionStep()
             }
         }
     }
@@ -1282,7 +1368,7 @@ class MainActivity : AppCompatActivity() {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 lastInputWasTouch = false
-                nextPreset()
+                if (isStardustWarpActive()) changeFleetShip() else nextPreset()
                 return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1347,17 +1433,90 @@ class MainActivity : AppCompatActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
+    private fun isStardustWarpActive(): Boolean =
+        Presets.ALL.getOrNull(presetIdx)?.name?.contains("Stardust", ignoreCase = true) == true
+
+    private fun updateFleetIdentity() {
+        if (!::fleetIdentityLabel.isInitialized) return
+        val visible = splashDone && isStardustWarpActive()
+        fleetIdentityLabel.visibility = if (visible) View.VISIBLE else View.GONE
+        fleetIdentityLabel.animate().cancel()
+        fleetIdentityLabel.alpha = if (visible) 1f else 0f
+        if (visible) {
+            val spec = com.aom.auroravisualiser.gl.StarshipMesh.FLEET[
+                glView.renderer.getStarshipIndex().coerceIn(0, com.aom.auroravisualiser.gl.StarshipMesh.SHIP_COUNT - 1)
+            ]
+            fleetIdentityLabel.setShipIdentity(
+                name = spec.name,
+                registry = spec.registry,
+                shipClass = spec.shipClass.uppercase(Locale.US)
+            )
+            fleetIdentityLabel.alpha = 1f
+            // Entering Stardust Warp can happen while the control panel is open,
+            // where the normal banner is intentionally suppressed. Still arm the
+            // identity HUD's own timeout so the ship card never stays pinned onscreen.
+            mainHandler.removeCallbacks(hudHideRunnable)
+            mainHandler.postDelayed(hudHideRunnable, hudHoldMs)
+        }
+    }
+
+    /**
+     * Track changes request a warp asynchronously. The renderer keeps the outgoing
+     * ship active until warp-out completes, then swaps to the incoming ship.
+     * Do not refresh the LCARS identity immediately after queuing the request:
+     * wait for the renderer's actual index swap so Discovery's spore arrival and
+     * the displayed vessel identity stay in sync.
+     */
+    private fun cycleFleetShipAfterTrackChange() {
+        glView.queueEvent {
+            val targetShip = glView.renderer.cycleStarshipWithWarp()
+            val startedAt = SystemClock.uptimeMillis()
+            val syncIdentity = object : Runnable {
+                override fun run() {
+                    val currentShip = glView.renderer.getStarshipIndex()
+                    if (currentShip == targetShip || SystemClock.uptimeMillis() - startedAt > 6000L) {
+                        updateFleetIdentity()
+                    } else {
+                        mainHandler.postDelayed(this, 40L)
+                    }
+                }
+            }
+            mainHandler.post { mainHandler.post(syncIdentity) }
+        }
+    }
+
+    private fun changeFleetShip() {
+        if (!isStardustWarpActive()) return
+        val previousShip = glView.renderer.getStarshipIndex()
+        glView.queueEvent { glView.renderer.cycleStarshipWithWarp() }
+        // Follow the renderer's real swap instead of guessing its timing.
+        val startedAt = android.os.SystemClock.uptimeMillis()
+        val syncIdentity = object : Runnable {
+            override fun run() {
+                val currentShip = glView.renderer.getStarshipIndex()
+                if (currentShip != previousShip || android.os.SystemClock.uptimeMillis() - startedAt > 4500L) {
+                    updateFleetIdentity()
+                    showHudOverlay(holdMs = hudHoldMs, isPostSplash = false)
+                } else {
+                    mainHandler.postDelayed(this, 40L)
+                }
+            }
+        }
+        mainHandler.post(syncIdentity)
+    }
+
     private fun buildHudText(): String {
         val pName = Presets.ALL[presetIdx].name
         val cName = Presets.PALETTES[paletteIdx].name
         val gainStr = String.format(Locale.US, "%.1fx", gainValue)
         val slideStr = if (slideshowEnabled) "Auto-Cycle: ON" else "Auto-Cycle: OFF"
         val controlsHint = if (lastInputWasTouch) {
-            "Tap Controls   Swipe ◀︎▶︎ Preset   Swipe ▲︎▼︎ Color   2×Tap Gain   Hold Auto"
+            "SWIPE  ◀ ▶  PRESET   •   ▲ ▼  COLOUR   •   DOUBLE-TAP  GAIN   •   HOLD  AUTO"
         } else {
-            "OK / Menu Controls   ◀︎ ▶︎ Preset   ▲︎ ▼︎ Color   Hold OK Auto"
+            "D-PAD  ◀ ▶  PRESET   •   ▲ ▼  COLOUR   •   HOLD  OK  AUTO"
         }
-        return "Preset: $pName  •  Palette: $cName  •  Gain: $gainStr  •  $slideStr  (${audioEngine.statusText})\n$controlsHint"
+        return "AURORA VISUALISER   /   $pName   •   $cName   •   GAIN $gainStr   •   AUTO " +
+            (if (slideshowEnabled) "ON" else "OFF") + "\n$controlsHint"
     }
 
     private fun applySelection(
@@ -1367,6 +1526,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         glView.renderer.activePresetIndex = presetIdx
         glView.renderer.activePaletteIndex = paletteIdx
+        updateFleetIdentity()
         prefs.edit().putInt("last_preset", presetIdx).apply()
         updateControlPanelState()
 
@@ -1386,6 +1546,7 @@ class MainActivity : AppCompatActivity() {
         hideSystemBars()
         isActivityResumed = true
         glView.onResume()
+        glView.requestRender()
 
         if (hasRecordAudioPermission()) {
             audioEngine.start()
@@ -1402,19 +1563,20 @@ class MainActivity : AppCompatActivity() {
         } else {
             if (waitingForNotifSettings) {
                 if (pausedForNotifSettings || notifSettingsLaunched || !shouldPromptNotificationAccess()) {
-                    completePermissionsAndHoldSplash()
+                    beginAudioPermissionStep()
                 } else if (!notifSettingsLaunchScheduled) {
                     notifSettingsLaunchScheduled = true
                     mainHandler.removeCallbacks(notifPromptRunnable)
-                    mainHandler.postDelayed(notifPromptRunnable, 450L)
+                    mainHandler.post(notifPromptRunnable)
                 }
             }
 
-            if (!permissionDialogActive && !waitingForNotifSettings) {
-                splashResumeTickMs = SystemClock.elapsedRealtime()
+            if (splashPostPermMode && !permissionDialogActive && !waitingForNotifSettings) {
+                if (splashResumeTickMs == 0L) splashResumeTickMs = SystemClock.elapsedRealtime()
+                splashOverlay.visibility = View.VISIBLE
+                splashOverlay.startAnimation()
+                scheduleSplashDismissIfReady()
             }
-            splashOverlay.startAnimation()
-            scheduleSplashDismissIfReady()
         }
 
         if (slideshowEnabled) {

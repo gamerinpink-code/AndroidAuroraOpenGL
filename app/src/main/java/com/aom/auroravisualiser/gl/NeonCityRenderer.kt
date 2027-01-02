@@ -865,7 +865,15 @@ internal class NeonCityRenderer {
 
     fun draw(viewW: Int, viewH: Int, dt: Float, timeSec: Float, bass: Float, mid: Float, high: Float, beat: Float, palette: FloatArray) {
         if (!initialized) return
-        if (!baked || bakeW != viewW || bakeH != viewH) bakeStaticCity(viewW, viewH)
+        // bakeStaticCity uses its own temporary FBOs and leaves framebuffer 0 bound.
+        // Preserve the caller's active render target so the city composite is included
+        // in Aurora's capped-resolution scene buffer just like every other preset.
+        val targetFramebuffer = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, targetFramebuffer, 0)
+        if (!baked || bakeW != viewW || bakeH != viewH) {
+            bakeStaticCity(viewW, viewH)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFramebuffer[0])
+        }
 
         // Heavy low-pass hyperlapse envelope so audio drives a smooth timelapse glide without jitter
         val targetActivity = (bass * 0.45f + mid * 0.25f + beat * 0.20f).coerceIn(0f, 1.4f)

@@ -512,12 +512,109 @@ object Presets {
             return fract(p.x * p.y);
         }
 
+        float softStar(vec2 q, float radius) {
+            float d = length(q);
+            float core = 1.0 - smoothstep(radius * 0.22, radius, d);
+            float halo = exp(-d * (7.0 / max(radius, 0.001))) * 0.22;
+            return core + halo;
+        }
+
+        // Lightweight smooth 3D value noise. Quintic interpolation removes
+        // lattice seams without the expensive per-corner trig used by gradient noise.
+        float nebulaNoise(vec3 p) {
+            vec3 i = floor(p);
+            vec3 f = fract(p);
+            vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+            float n000 = hash21(i.xy + i.z * 17.0);
+            float n100 = hash21(i.xy + vec2(1.0,0.0) + i.z * 17.0);
+            float n010 = hash21(i.xy + vec2(0.0,1.0) + i.z * 17.0);
+            float n110 = hash21(i.xy + vec2(1.0,1.0) + i.z * 17.0);
+            float n001 = hash21(i.xy + (i.z + 1.0) * 17.0);
+            float n101 = hash21(i.xy + vec2(1.0,0.0) + (i.z + 1.0) * 17.0);
+            float n011 = hash21(i.xy + vec2(0.0,1.0) + (i.z + 1.0) * 17.0);
+            float n111 = hash21(i.xy + vec2(1.0,1.0) + (i.z + 1.0) * 17.0);
+            float x00 = mix(n000, n100, u.x);
+            float x10 = mix(n010, n110, u.x);
+            float x01 = mix(n001, n101, u.x);
+            float x11 = mix(n011, n111, u.x);
+            return mix(mix(x00,x10,u.y), mix(x01,x11,u.y),u.z);
+        }
+
+        vec3 planetSurface(vec3 rd, vec3 centre, float radius, vec3 landA, vec3 landB, float phase) {
+            float facing = dot(rd, centre);
+            // Cheap angular rejection avoids acos for virtually every background pixel.
+            float outerCos = cos(radius * 1.10);
+            if (facing < outerCos) return vec3(0.0);
+
+            vec3 tangent = normalize(cross(centre, vec3(0.0, 1.0, 0.013)));
+            if (dot(tangent, tangent) < 0.01) tangent = normalize(cross(centre, vec3(1.0, 0.0, 0.0)));
+            vec3 bitangent = normalize(cross(centre, tangent));
+            vec2 local = vec2(dot(rd, tangent), dot(rd, bitangent)) / max(facing, 0.001);
+            vec2 p = local / max(tan(radius), 0.001);
+            float r2 = dot(p, p);
+            if (r2 > 1.0) {
+                float angular = acos(clamp(facing, -1.0, 1.0));
+                float shell = 1.0 - smoothstep(radius * 0.985, radius * 1.10, angular);
+                float limb = exp(-pow((angular / radius - 1.0) * 7.0, 2.0));
+                return vec3(0.12, 0.38, 0.78) * shell * limb * 0.22;
+            }
+
+            float z = sqrt(max(1.0 - r2, 0.0));
+            vec3 normal = normalize(tangent * p.x + bitangent * p.y + centre * z);
+            vec3 lightDir = normalize(vec3(-0.52, 0.42, 0.74));
+            float ndl = dot(normal, lightDir);
+            float diffuse = max(ndl, 0.0);
+            float daySide = smoothstep(-0.18, 0.22, ndl);
+
+            // Sample noise on the actual unit sphere normal, not the flat screen-space
+            // disc. This makes continents wrap naturally around the globe with no
+            // stretched oval patches or obvious cellular mottling.
+            float continentalMass = nebulaNoise(normal * 2.8 + vec3(3.7, 8.1, 1.6));
+            float continentalDetail = nebulaNoise(normal * 5.2 + vec3(12.4, 2.3, 6.8));
+            float landField = continentalMass * 0.82 + continentalDetail * 0.18;
+            float continents = smoothstep(0.43, 0.61, landField);
+
+            float cloudMass = nebulaNoise(normal * 4.6 + vec3(7.2, 15.1, 4.3));
+            float cloudDetail = nebulaNoise(normal * 8.0 + vec3(2.6, 9.4, 13.7));
+            float cloudField = smoothstep(0.68, 0.82, cloudMass * 0.78 + cloudDetail * 0.22);
+
+            vec3 ocean = landA * 0.90;
+            vec3 land = landB * 0.92;
+            vec3 surface = mix(ocean, land, continents);
+            // Fine relief is deliberately restrained at this viewing distance.
+            float relief = (continentalDetail - 0.5) * 0.055;
+            surface += vec3(relief * 0.35, relief * 0.55, relief * 0.42);
+            surface = mix(surface, vec3(0.78, 0.84, 0.88), cloudField * 0.24);
+
+            // Broad terminator and a small ocean glint give the sphere a readable,
+            // physically grounded light direction without the previous cyan halo.
+            surface *= 0.075 + diffuse * 1.02;
+            surface *= mix(0.24, 1.0, daySide);
+            float oceanMask = 1.0 - continents;
+            vec3 halfVector = normalize(lightDir + normalize(vec3(0.0, 0.0, 1.0)));
+            float specular = pow(max(dot(normal, halfVector), 0.0), 28.0);
+            surface += vec3(0.48, 0.64, 0.78) * specular * oceanMask * daySide * 0.12;
+
+            // Very thin blue limb; keep it attached to the sphere edge.
+            float limb = pow(max(1.0 - z, 0.0), 2.8);
+            surface += vec3(0.075, 0.22, 0.48) * limb * 0.20;
+            float diskAA = 1.0 - smoothstep(0.985, 1.015, sqrt(r2));
+            surface *= diskAA;
+            return surface;
+        }
+
         void main() {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / max(uResolution.y, 1.0);
             vec3 rd = normalize(uCamRight * uv.x + uCamUp * uv.y + uCamFwd * uFovScale);
-
             vec3 rdW = vec3(dot(rd, uWarpRight), dot(rd, uWarpUp), dot(rd, uWarpFwd));
-            vec2 tunnelPlane = rdW.xy / max(rdW.z, 0.24);
+            // Keep the warp tunnel in the ship's forward hemisphere only.
+            // Folding the rear hemisphere with abs(rdW.z) mirrors the starfield
+            // across the side plane during a 360-degree camera orbit, producing
+            // long horizontal streaks and broken-looking star trails. Use a signed
+            // perspective denominator and smoothly hand off to a restrained side/rear
+            // star view as the camera crosses the bow or stern.
+            float forwardView = smoothstep(0.18, 0.62, rdW.z);
+            vec2 tunnelPlane = rdW.xy / max(rdW.z, 0.34);
             float rad = length(tunnelPlane);
 
             float bassC = clamp(uBass, 0.0, 1.45);
@@ -526,13 +623,39 @@ object Presets {
             float surgeC = clamp(uWarpSurge, 0.0, 2.2);
             float flashC = clamp(uWarpFlash, 0.0, 1.2);
 
+            // Deep-space foundation: a restrained colour haze gives the tunnel depth
+            // without washing out the OLED-black outer field.
             vec3 col = vec3(0.0);
+
+            // A full-sky, low-frequency nebula base remains present at every
+            // camera azimuth. The earlier tunnel-only haze vanished whenever the
+            // orbit looked away from the ship's forward hemisphere, leaving OLED black.
+            float skyCloudA = nebulaNoise(rd * 1.65 + vec3(2.4, 7.1, 3.8));
+            float skyCloudB = nebulaNoise(rd * 3.10 + vec3(8.2, 1.9, 5.4));
+            float skyField = skyCloudA * 0.76 + skyCloudB * 0.24;
+            float skyCloud = smoothstep(0.32, 0.68, skyField);
+            float skyFilament = smoothstep(0.48, 0.76, skyCloudB) * skyCloud;
+            vec3 skyTint = mix(vec3(0.025, 0.045, 0.105), vec3(0.16, 0.045, 0.24), skyCloudB);
+            // Lift the nebula just enough to retain the purple/blue deep-space
+            // atmosphere at idle, without washing OLED blacks into a flat haze.
+            col += skyTint * skyCloud * (0.42 + bassC * 0.035);
+            col += mix(vec3(0.055, 0.11, 0.25), vec3(0.28, 0.09, 0.36), skyCloudB)
+                * skyFilament * 0.12;
+            col += mix(uPalette[0], uPalette[3], 0.30) * (0.020 + bassC * 0.014);
+
+            // The warp corridor remains a subtle directional accent, not the
+            // source of the whole sky's illumination.
+            float haze = exp(-rad * 1.72);
+            float hazeRidge = exp(-pow((rad - 0.24) * 3.1, 2.0));
+            vec3 deepTint = mix(uPalette[0], uPalette[3], 0.30);
+            col += deepTint * haze * (0.018 + bassC * 0.012) * forwardView;
+            col += mix(uPalette[2], uPalette[1], 0.42) * hazeRidge * (0.025 + highC * 0.018) * forwardView;
 
             vec3 coreWarpCol = mix(uPalette[1], vec3(0.92, 0.97, 1.0), 0.58);
             vec3 haloWarpCol = mix(uPalette[2], uPalette[3], 0.42);
-            float innerCore = exp(-rad * mix(7.4, 3.8, clamp(flashC, 0.0, 1.0))) * (0.16 + bassC * 0.24 + beatC * 0.20 + flashC * 1.45);
-            float outerHalo = exp(-rad * mix(2.35, 1.35, clamp(flashC, 0.0, 1.0))) * (0.05 + bassC * 0.095 + beatC * 0.065 + flashC * 0.52);
-            col += coreWarpCol * innerCore + haloWarpCol * outerHalo;
+            float innerCore = exp(-rad * mix(8.8, 5.0, clamp(flashC, 0.0, 1.0))) * (0.07 + bassC * 0.13 + beatC * 0.10 + flashC * 0.72);
+            float outerHalo = exp(-rad * mix(3.0, 1.8, clamp(flashC, 0.0, 1.0))) * (0.025 + bassC * 0.045 + beatC * 0.035 + flashC * 0.24);
+            col += (coreWarpCol * innerCore + haloWarpCol * outerHalo) * forwardView;
 
             if (flashC > 0.02) {
                 float burstRing = exp(-pow((rad - 0.14 - flashC * 0.28) * 6.5, 2.0));
@@ -540,6 +663,142 @@ object Presets {
             }
 
             vec2 radialDir = (rad > 0.0001) ? (tunnelPlane / rad) : vec2(0.0, 1.0);
+            vec2 tangDir = vec2(-radialDir.y, radialDir.x);
+
+            // Distant worlds sit beyond the warp stream, projected in camera space
+            // so they remain stable during warp.
+            // Distant planets are fixed in world space so they pan naturally
+            // across the viewport as the camera circles the ship.
+            vec3 planetA = normalize(vec3(0.34, 0.16, 0.93));
+            vec3 planetB = normalize(vec3(-0.46, -0.20, 0.86));
+            // A tiny camera-space shear makes distant worlds react to warp without
+            // changing their depth or appreciably changing their apparent size.
+            vec3 landmarkRd = normalize(rd
+                + uWarpRight * (dot(rd, uWarpFwd) * surgeC * 0.012)
+                + uWarpUp * (dot(rd, uWarpFwd) * surgeC * 0.006));
+            col += planetSurface(landmarkRd, planetA, 0.108, vec3(0.025,0.12,0.22), vec3(0.16,0.50,0.54), 0.0) * 0.88;
+            col += planetSurface(landmarkRd, planetB, 0.073, vec3(0.19,0.075,0.028), vec3(0.68,0.34,0.12), 0.0) * 0.78;
+
+            // Broad, layered nebula clouds. The central flight lane stays readable.
+            // Low-frequency, softly blended cloud volumes avoid the angular cellular
+            // edges produced by the previous high-frequency value-noise stack.
+            // Domain-warped low-frequency gas clouds. The broad fields blend smoothly;
+            // fine filaments are intentionally omitted to prevent harsh cellular seams.
+            // The nebula only occupies the inner tunnel. Avoid evaluating its noise
+            // stack across the entire 4K viewport, and use two blended frequencies
+            // instead of four domain-warp samples to keep TV GPUs out of the weeds.
+            if (rad < 1.35) {
+                vec3 nebulaCoord = rd * 1.30;
+                float nebulaA = nebulaNoise(nebulaCoord * 0.62 + vec3(2.1, 0.0, 4.7));
+                float nebulaB = nebulaNoise(nebulaCoord * 1.04 + vec3(7.4, 3.2, 1.8));
+                float nebulaShape = nebulaA * 0.82 + nebulaB * 0.18;
+                float nebulaCloud = smoothstep(0.34, 0.64, nebulaShape);
+                float nebulaMask = (1.0 - smoothstep(0.08, 1.28, rad)) * nebulaCloud;
+                vec3 nebulaTint = mix(vec3(0.045,0.12,0.34), vec3(0.34,0.075,0.52), smoothstep(0.38,0.68,nebulaB));
+                float softGlow = nebulaMask * nebulaMask;
+                col += nebulaTint * nebulaMask * (0.48 + bassC * 0.035 + beatC * 0.025);
+                col += mix(vec3(0.09,0.20,0.48), vec3(0.42,0.13,0.58), nebulaB) * softGlow * 0.12;
+            }
+
+            // Stable spherical star catalogue. Each fragment is indexed by its
+            // world-space camera ray, not by the ship's warp-tunnel projection.
+            // This prevents stars stretching, folding or disappearing as the
+            // camera passes the bow and stern during a full orbit.
+            vec2 sphereUv = vec2(
+                atan(rd.z, rd.x) * 0.159154943 + 0.5,
+                asin(clamp(rd.y, -1.0, 1.0)) * 0.318309886 + 0.5
+            );
+            // Keep the spherical star catalogue fixed in world space.
+            // Camera pans/orbits naturally reveal different stars; do not add a
+            // second screen-horizontal scroll, which makes the ship appear to
+            // fly sideways during an otherwise steady cinematic camera pass.
+            float latitudeScale = max(cos((sphereUv.y - 0.5) * 3.14159265), 0.18);
+            vec2 starGrid = vec2(420.0, 210.0);
+            vec2 starSpace = sphereUv * starGrid;
+            vec2 starId = floor(starSpace);
+            vec2 starCell = fract(starSpace) - 0.5;
+            float starRnd = hash21(starId);
+            if (starRnd > 0.945) {
+                vec2 starOffset = vec2(hash21(starId + 17.3), hash21(starId + 41.9)) - 0.5;
+                vec2 starDelta = starCell - starOffset * 0.72;
+                starDelta.x *= latitudeScale;
+                float starDistance = length(starDelta);
+                float twinkle = 0.78 + 0.22 * sin(uPhase * (0.7 + starRnd) + starRnd * 51.0);
+                float point = 1.0 - smoothstep(0.045, 0.19, starDistance);
+
+                // A small subset of stars get short, individually angled streaks
+                // painted onto the same spherical sky catalogue. Their direction
+                // is fixed per star, so a camera orbit cannot shear or fold them.
+                float streakChance = smoothstep(0.985, 1.0, starRnd);
+                float streakAngle = hash21(starId + 63.9) * 6.2831853;
+                vec2 streakAxis = vec2(cos(streakAngle), sin(streakAngle));
+                vec2 streakNormal = vec2(-streakAxis.y, streakAxis.x);
+                float streakAlong = dot(starDelta, streakAxis);
+                float streakAcross = dot(starDelta, streakNormal);
+                float streakLen = streakChance * (0.24 + 0.72 * clamp(surgeC * 0.55, 0.0, 1.0));
+                float streakDistance = length(vec2(max(abs(streakAlong) - streakLen, 0.0), streakAcross));
+                float streak = (1.0 - smoothstep(0.010, 0.038, streakDistance)) * streakChance;
+                float streakPulse = 0.78 + 0.22 * sin(uPhase * 0.8 + starRnd * 43.0);
+                vec3 starTint = (starRnd > 0.997) ? uPalette[1] :
+                    ((starRnd > 0.991) ? uPalette[2] : vec3(0.78, 0.88, 1.0));
+                col += starTint * (point * 0.78 + streak * (0.20 + surgeC * 0.10) * streakPulse) * twinkle;
+            }
+
+            // Forward-flight star streaks. These are generated from a fixed
+            // perspective grid in the ship's forward hemisphere, then advected
+            // continuously along the flight axis. A fixed grid avoids per-frame
+            // particle allocation and gives nearby stars longer, faster streaks.
+            if (forwardView > 0.01 && rad < 1.55) {
+                vec2 flightGrid = tunnelPlane * 27.0;
+                flightGrid -= radialDir * (uStarFlowPhase * (5.0 + surgeC * 5.0));
+                vec2 flightCell = floor(flightGrid);
+                vec2 flightLocal = fract(flightGrid) - 0.5;
+                float flightRnd = hash21(flightCell + 127.4);
+                float flightChance = smoothstep(0.875, 0.995, flightRnd);
+                float along = dot(flightLocal, radialDir);
+                float across = dot(flightLocal, tangDir);
+                float streakLength = flightChance * (0.16 + surgeC * 0.22 + bassC * 0.08);
+                float streakAcross = 1.0 - smoothstep(0.012, 0.035, abs(across));
+                float streakAlong = 1.0 - smoothstep(streakLength, streakLength + 0.055, abs(along));
+                float nearBoost = 0.45 + smoothstep(0.12, 1.35, rad) * 0.75;
+                float flightPulse = 0.68 + 0.32 * sin(uPhase * 1.8 + flightRnd * 47.0);
+                vec3 flightTint = mix(vec3(0.58, 0.78, 0.96), uPalette[1], 0.24 + highC * 0.18);
+                col += flightTint * streakAcross * streakAlong * flightChance
+                    * nearBoost * flightPulse * (0.18 + bassC * 0.18 + beatC * 0.12 + surgeC * 0.12);
+            }
+
+            // Edge-only radial streaks keep the centre clear around the ship.
+            if (forwardView > 0.01 && rad > 0.38 && rad < 2.05) {
+                float edge = smoothstep(0.38, 0.82, rad);
+                vec2 edgeGrid = tunnelPlane * 38.0 - radialDir * (uStarFlowPhase * (8.0 + surgeC * 10.0));
+                vec2 edgeId = floor(edgeGrid);
+                vec2 edgeLocal = fract(edgeGrid) - 0.5;
+                float edgeRnd = hash21(edgeId + 281.7);
+                float edgeChance = smoothstep(0.80, 0.985, edgeRnd);
+                float edgeAlong = dot(edgeLocal, radialDir);
+                float edgeAcross = dot(edgeLocal, tangDir);
+                float edgeLength = edgeChance * edge * (0.10 + surgeC * 0.38 + bassC * 0.12);
+                float edgeLine = (1.0 - smoothstep(0.006, 0.025, abs(edgeAcross)))
+                    * (1.0 - smoothstep(edgeLength, edgeLength + 0.065, abs(edgeAlong)));
+                float edgeFade = 1.0 - smoothstep(1.55, 2.05, rad);
+                float edgePulse = 0.65 + 0.35 * sin(uPhase * 2.0 + edgeRnd * 53.0);
+                vec3 edgeTint = mix(vec3(0.52, 0.72, 0.98), uPalette[1], 0.28 + highC * 0.16);
+                col += edgeTint * edgeLine * edgeChance * edge * edgeFade * edgePulse
+                    * (0.18 + surgeC * 0.20 + bassC * 0.10 + beatC * 0.08);
+            }
+
+            // A sparse second layer adds depth without turning the whole sky
+            // into long radial scratches at extreme camera angles.
+            vec2 dustGrid = vec2(760.0, 380.0);
+            vec2 dustSpace = sphereUv * dustGrid;
+            vec2 dustId = floor(dustSpace);
+            vec2 dustCell = fract(dustSpace) - 0.5;
+            float dustRnd = hash21(dustId + 93.7);
+            if (dustRnd > 0.972) {
+                float dust = 1.0 - smoothstep(0.035, 0.14, length(dustCell));
+                float dustTwinkle = 0.72 + 0.28 * sin(uPhase * 1.1 + dustRnd * 37.0);
+                col += vec3(0.52, 0.68, 0.82) * dust * dustTwinkle * 0.34;
+            }
 
             float ringStarBoost = 0.0;
             for (int i = 0; i < 2; i++) {
@@ -552,48 +811,18 @@ object Presets {
                     float effW = (dist > 0.0) ? (w * 0.95) : (w * 1.45);
                     float shell = exp(-(dist * dist) / (effW * effW));
                     float radFade = 1.0 - smoothstep(0.30, 0.78, r);
-                    float breakup = 0.72 + 0.28 * sin(radialDir.x * 3.1 + age * 4.2)
-                        - cos(radialDir.y * 2.7 - uPhase * 0.35);
-
+                    float breakup = 0.78 + 0.22 * sin(radialDir.x * 3.1 + age * 4.2)
+                        * cos(radialDir.y * 2.7 - uPhase * 0.35);
                     vec3 ringTint = mix(uPalette[3], uPalette[1], 0.38 * (1.0 - age));
                     ringTint = mix(ringTint, uPalette[2], age * 0.22);
-
-                    col += ringTint * shell * breakup * radFade * amp * 0.14;
+                    col += ringTint * shell * breakup * radFade * amp * (0.42 + beatC * 0.10);
                     ringStarBoost += shell * radFade * amp;
                 }
             }
-            vec2 tangDir = vec2(-radialDir.y, radialDir.x);
 
-            float streakBoost = 1.0 + surgeC * 1.95;
-            for (int layer = 0; layer < 5; layer++) {
-                float fl = float(layer);
-                float depth = fract(fl * 0.20 + uStarFlowPhase);
-                float zScale = mix(19.0, 1.05, depth);
-                float fade = smoothstep(0.0, 0.14, depth) * (1.0 - smoothstep(0.84, 1.0, depth));
-
-                vec2 starSpace = tunnelPlane * zScale + fl * 19.7;
-                vec2 id = floor(starSpace);
-                vec2 gv = fract(starSpace) - 0.5;
-                float rnd = hash21(id + fl * 11.3);
-
-                if (rnd > 0.58) {
-                    vec2 offset = vec2(rnd - 0.5, fract(rnd * 27.3) - 0.5) * 0.66;
-                    vec2 delta = gv - offset;
-                    float along = dot(delta, radialDir);
-                    float perp = dot(delta, tangDir);
-
-                    float streakLen = (0.026 + depth * (0.145 + bassC * 0.160 + beatC * 0.140) * min(rad, 1.8) * 1.50) * streakBoost;
-                    float width = mix(0.013, 0.025, depth) * (1.0 + surgeC * 0.18);
-                    float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
-                    float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
-                    float hotCore = (1.0 - smoothstep(0.0, width * 0.40, dStreak)) * fade;
-
-                    vec3 starTint = (rnd > 0.90) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.62));
-                    float boost = 1.18 + highC * 0.62 + beatC * 0.55 + ringStarBoost * 0.36 + surgeC * 0.48;
-                    col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost;
-                }
-            }
-
+            // A thin radial glint makes the central flight corridor read as a bright vanishing point.
+            float axisGlow = exp(-abs(rad) * 15.0);
+            col += coreWarpCol * axisGlow * (0.035 + flashC * 0.12);
             col = col / (1.0 + col * 0.24);
             fragColor = vec4(col, 1.0);
         }
@@ -608,6 +837,7 @@ object Presets {
         uniform mat4 uModel;
         uniform vec2 uNacelleCS;
         uniform float uShipType;
+        uniform float uFlowTime;
 
         out vec3 vLocalPos;
         out vec3 vLocalNorm;
@@ -620,6 +850,24 @@ object Presets {
             vec3 p = aPos;
             vec3 n = aNormal;
             float part = floor(aPartId + 0.5);
+
+            // Discovery's concentric saucer rings are independent assemblies.
+            // The outer ring turns slowly; the inner spore-drive ring counter-rotates.
+            if (uShipType > 2.5 && uShipType < 3.5) {
+                float ringAngle = 0.0;
+                if (abs(part - 0.0) < 0.2) ringAngle = uFlowTime * 0.16;
+                else if (abs(part - 10.0) < 0.2) ringAngle = -uFlowTime * 0.34;
+                if (abs(part - 0.0) < 0.2 || abs(part - 10.0) < 0.2) {
+                    float cs = cos(ringAngle);
+                    float sn = sin(ringAngle);
+                    // Rotate each ring around the Discovery saucer centre, not the ship origin.
+                    // The saucer is centred at local z=0.86 in buildDiscovery().
+                    vec2 saucerCentre = vec2(0.0, 0.86);
+                    vec2 ringLocal = p.xz - saucerCentre;
+                    p.xz = saucerCentre + mat2(cs, -sn, sn, cs) * ringLocal;
+                    n.xz = mat2(cs, -sn, sn, cs) * n.xz;
+                }
+            }
 
             if (uShipType < 0.5) {
                 float c = uNacelleCS.x;
@@ -691,6 +939,8 @@ object Presets {
         }
 
         vec4 sampleShipDecal(float ship, float part, vec3 p, vec3 nLoc) {
+            // NX-01 uses its own clean hull finish; the four-band legacy decal atlas ends at Discovery.
+            if (ship > 3.5) return vec4(0.0);
             float col = mod(ship, 2.0);
             float row = floor(ship * 0.5);
             float bandLeftU = (col * 1024.0) / 2048.0;
@@ -789,12 +1039,26 @@ object Presets {
                     : mix(0.86, 1.11, panel) * (1.0 - seamZ * 0.10);
             }
 
+            // Fine-grain hull finish: subtle plate variation and hairline seams.
+            vec2 hullUv = (part < 1.5)
+                ? vec2(atan(p.x, p.z - ((ship < 0.5) ? 0.44 : 0.58)) * 7.0,
+                       length(vec2(p.x, (p.z - ((ship < 0.5) ? 0.44 : 0.58)) * 0.82)) * 22.0)
+                : vec2(p.z * 17.0 + atan(p.y, p.x) * 1.8, atan(p.y, p.x) * 13.0);
+            vec2 plateId = floor(hullUv);
+            float plateTone = hash21(plateId + ship * 17.3);
+            float plateSeamA = smoothstep(0.965, 1.0, abs(fract(hullUv.x) - 0.5) * 2.0);
+            float plateSeamB = smoothstep(0.972, 1.0, abs(fract(hullUv.y) - 0.5) * 2.0);
+            float microGrain = hash21(floor(hullUv * 5.0) + vec2(ship * 31.0, part * 7.0));
+            float hullDetail = mix(0.88, 1.14, plateTone)
+                * (1.0 - max(plateSeamA, plateSeamB) * 0.20)
+                * mix(0.985, 1.015, microGrain);
+
             vec3 rawHull = (ship < 0.5) ? vec3(0.58, 0.64, 0.74)
                          : (ship < 1.5) ? vec3(0.71, 0.74, 0.78)
                          : (ship < 2.5) ? vec3(0.66, 0.70, 0.77)
                          : vec3(0.68, 0.56, 0.46);
             float palTintAmt = ((ship > 0.5 && ship < 1.5) || ship > 2.5) ? 0.08 : 0.13;
-            vec3 baseHull = mix(rawHull, uPalette[2], palTintAmt) * hullAztec;
+            vec3 baseHull = mix(rawHull, uPalette[2], palTintAmt) * hullAztec * hullDetail;
             if (abs(part - 2.0) < 0.2) {
                 baseHull *= 0.74;
             } else if (abs(part - 6.0) < 0.2) {
@@ -825,6 +1089,9 @@ object Presets {
             float spec = sp16 * sp16;
             float fr = clamp(1.0 - max(dot(nW, viewDir), 0.0), 0.0, 1.0);
             float fresnel = fr * fr * fr;
+            float satinSpec = pow(max(dot(reflect(-fillDir, nW), viewDir), 0.0), 7.0)
+                * (0.18 + plateTone * 0.14);
+            float panelEdgeLight = max(plateSeamA, plateSeamB) * (0.18 + keyDiff * 0.20);
 
             vec3 pivSym = vec3(abs(vPivPos.x), vPivPos.y, vPivPos.z);
             vec3 nacCenter;
@@ -839,7 +1106,7 @@ object Presets {
             }
             float dNacLight = length(pivSym - nacCenter);
             float plasmaBounce = (dNacLight < 2.2)
-                ? exp(-dNacLight * 2.05) * (0.68 + uBass * 0.46 + uBeat * 0.62 + warpBoost * 0.55)
+                ? exp(-dNacLight * 2.05) * (0.82 + uBass * 0.52 + uBeat * 0.68 + warpBoost * 0.72)
                 : 0.0;
 
             vec3 defCenter = (ship < 0.5) ? vec3(0.0, -0.05, 0.49)
@@ -854,12 +1121,14 @@ object Presets {
                 ? exp(-dDefLight * 3.1) * (0.35 + uBass * 0.25)
                 : 0.0;
 
-            float minAmbient = (decal.a > 0.25) ? 0.18 : 0.12;
-            vec3 litCol = baseHull * (minAmbient + keyDiff * 0.80 + fillDiff) * ao
+            float minAmbient = (decal.a > 0.25) ? 0.26 : 0.20;
+            vec3 litCol = baseHull * (minAmbient + keyDiff * 0.88 + fillDiff * 1.18) * ao
                         + enginePlasmaCol * baseHull * plasmaBounce * (ship > 0.5 && ship < 1.5 ? 0.42 : 0.86)
                         + defBounceTint * baseHull * defBounce * 0.52
-                        + vec3(0.93, 0.97, 1.0) * spec * (0.72 + uHigh * 0.26) * ao
-                        + mix(uPalette[2], vec3(0.78, 0.90, 1.0), 0.55) * fresnel * (0.36 + uHigh * 0.24);
+                        + vec3(0.93, 0.97, 1.0) * spec * (0.62 + uHigh * 0.22) * ao
+                        + vec3(0.68, 0.80, 0.94) * satinSpec * ao
+                        + mix(uPalette[2], vec3(0.78, 0.90, 1.0), 0.55) * fresnel * (0.30 + uHigh * 0.20)
+                        + mix(uPalette[2], vec3(0.72, 0.82, 0.94), 0.45) * panelEdgeLight * ao;
 
             vec3 emissive = vec3(0.0);
 
@@ -1094,8 +1363,17 @@ object Presets {
             float surgeLen = 1.0 + clamp(uWarpSurge, 0.0, 2.2) * ((type < 1.5) ? 0.95 : 0.35);
             float stretch = (1.0 + uBass * 0.14 + uBeat * 0.10) * surgeLen;
 
+            // Discovery's trail anchors and dimensions are already authored in
+            // the same source-model coordinates as its hull. The shared uModel
+            // transform applies the 0.0045 hull scale to both. Extra compensation
+            // here sends the ribbons far beyond the nacelles and out of the view.
             float len = aStyle.x * stretch;
-            vec2 bend = (type < 1.5) ? uTurnCurve : (uTurnCurve * 0.25);
+            float renderWidth = baseWidth;
+            // NX-01 and Discovery nacelle wakes remain straight and parallel to
+            // their longitudinal axis; the flight-turn curve must not pull them
+            // sideways or hide them behind the ship at oblique views.
+            vec2 bend = (uShipType > 2.5) ? vec2(0.0) :
+                ((type < 1.5) ? uTurnCurve : (uTurnCurve * 0.25));
             vec3 localCenter = anchor + vec3(bend.x * s * s, bend.y * s * s, -s * len);
             vec3 localTan = normalize(vec3(2.0 * bend.x * s, 2.0 * bend.y * s, -len));
 
@@ -1109,7 +1387,7 @@ object Presets {
             float sideLen = length(sideRaw);
             vec3 sideDir = (sideLen > 0.001) ? (sideRaw / sideLen) : vec3(1.0, 0.0, 0.0);
 
-            float width = baseWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.04 + uBeat * 0.03 + clamp(uWarpSurge, 0.0, 2.0) * 0.18);
+            float width = renderWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.04 + uBeat * 0.03 + clamp(uWarpSurge, 0.0, 2.0) * 0.18);
             vec3 worldPos = worldCenter + sideDir * (side * width);
 
             vS = s;
@@ -1181,7 +1459,7 @@ object Presets {
             }
 
             vec3 col = (coreCol * core * 1.35 + haloCol * halo * 0.72) * nozzleIn * tailOut * gain;
-            fragColor = vec4(col, 1.0);
+            fragColor = vec4(col * 0.78, 1.0);
         }
     """
 

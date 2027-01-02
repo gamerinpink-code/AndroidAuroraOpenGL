@@ -22,14 +22,16 @@ class StarshipMesh {
         const val SHIP_ENTERPRISE_TOS = 1
         const val SHIP_ENTERPRISE_D = 2
         const val SHIP_DISCOVERY = 3
+        const val SHIP_ENTERPRISE_NX01 = 4
 
         val FLEET = arrayOf(
             ShipSpec(SHIP_VOYAGER, "U.S.S. Voyager", "NCC-74656", "Intrepid-class", 5.05f),
             ShipSpec(SHIP_ENTERPRISE_TOS, "U.S.S. Enterprise", "NCC-1701", "Constitution-class", 5.38f),
             ShipSpec(SHIP_ENTERPRISE_D, "U.S.S. Enterprise-D", "NCC-1701-D", "Galaxy-class", 5.65f),
-            ShipSpec(SHIP_DISCOVERY, "U.S.S. Discovery", "NCC-1031", "Crossfield-class", 6.08f)
+            ShipSpec(SHIP_DISCOVERY, "U.S.S. Discovery", "NCC-1031", "Crossfield-class", 6.08f),
+            ShipSpec(SHIP_ENTERPRISE_NX01, "Enterprise NX-01", "NX-01", "NX-class", 5.35f)
         )
-        const val SHIP_COUNT = 4
+        const val SHIP_COUNT = 5
 
         const val NACELLE_HINGE_X = 0.23f
         const val NACELLE_HINGE_Y = -0.02f
@@ -348,6 +350,7 @@ class StarshipMesh {
         buildEnterpriseTos(ships[SHIP_ENTERPRISE_TOS])
         buildEnterpriseD(ships[SHIP_ENTERPRISE_D])
         buildDiscovery(ships[SHIP_DISCOVERY])
+        buildEnterpriseNX01(ships[SHIP_ENTERPRISE_NX01])
     }
 
     fun drawHull(shipIndex: Int) {
@@ -1217,10 +1220,10 @@ class StarshipMesh {
         uploadHull(sb, g)
         uploadTrails(
             sb, listOf(
-                TrailSpec(Vec3(0.78f, 0.165f, -1.788f), 0.054f, 1.50f, 4.45f, 0.50f, 15.0f, 0f),
-                TrailSpec(Vec3(-0.78f, 0.165f, -1.788f), 0.054f, 1.50f, 4.45f, 0.50f, 15.0f, 0f),
-                TrailSpec(Vec3(0.848f, 0.165f, -1.56f), 0.020f, 1.28f, 3.5f, 0.64f, 21.0f, 1f),
-                TrailSpec(Vec3(-0.848f, 0.165f, -1.56f), 0.020f, 1.28f, 3.5f, 0.64f, 21.0f, 1f),
+                TrailSpec(Vec3(0.78f, 0.165f, -1.788f), 0.080f, 1.75f, 7.2f, 0.24f, 18.0f, 0f),
+                TrailSpec(Vec3(-0.78f, 0.165f, -1.788f), 0.080f, 1.75f, 7.2f, 0.24f, 18.0f, 0f),
+                TrailSpec(Vec3(0.848f, 0.165f, -1.56f), 0.032f, 1.40f, 5.8f, 0.34f, 23.0f, 1f),
+                TrailSpec(Vec3(-0.848f, 0.165f, -1.56f), 0.032f, 1.40f, 5.8f, 0.34f, 23.0f, 1f),
                 TrailSpec(Vec3(0.41f, 0.095f, -0.205f), 0.046f, 1.08f, 0.86f, 2.20f, 14.5f, 2f),
                 TrailSpec(Vec3(-0.41f, 0.095f, -0.205f), 0.046f, 1.08f, 0.86f, 2.20f, 14.5f, 2f)
             )
@@ -1236,4 +1239,36 @@ class StarshipMesh {
             )
         )
     }
+
+    // NX-01's hull is supplied by Nx01Model. This function only provides
+    // audio-reactive warp ribbons and soft nozzle flares in the same local coordinates.
+    private fun buildEnterpriseNX01(sb: ShipBuffers) {
+        // Coordinates are taken from the source NX-01 generator, then divided
+        // by its measured 225-unit bow-to-stern length: NAC_X=51.8, NAC_Y=12.6,
+        // NAC_TAIL=-112.5. These are the actual centres of the two aft nozzle
+        // faces in the normalized mesh, not approximate points inside the hull.
+        val portExhaust = Vec3(0.2302f, 0.0560f, -0.5000f)
+        val starboardExhaust = Vec3(-0.2302f, 0.0560f, -0.5000f)
+        uploadTrails(
+            sb,
+            listOf(
+                // Match the established fleet treatment: a bright primary plasma
+                // ribbon plus a finer cool outer wake for each nacelle. Lengths are
+                // scaled for the normalized NX-01 mesh so the streams remain close
+                // to the nozzles at cruise and extend naturally with warp surge.
+                TrailSpec(portExhaust, 0.030f, 1.05f, 1.18f, 0.82f, 13.5f, 0f),
+                TrailSpec(starboardExhaust, 0.030f, 1.05f, 1.18f, 0.82f, 13.5f, 0f),
+                TrailSpec(Vec3(0.2302f, 0.0560f, -0.492f), 0.012f, 1.18f, 1.12f, 0.96f, 19.0f, 1f),
+                TrailSpec(Vec3(-0.2302f, 0.0560f, -0.492f), 0.012f, 1.18f, 1.12f, 0.96f, 19.0f, 1f)
+            )
+        )
+        uploadBeacons(
+            sb,
+            listOf(
+                Triple(portExhaust, 0.022f, 3f),
+                Triple(starboardExhaust, 0.022f, 3f)
+            )
+        )
+    }
+
 }

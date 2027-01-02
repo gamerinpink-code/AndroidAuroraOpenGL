@@ -5,6 +5,7 @@ import android.os.SystemClock
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
@@ -59,6 +60,17 @@ class AudioEngine {
 
     var smoothedBassEnv: Float = 0f
         private set
+
+    // Estimated musical tempo from repeated spectral transients (not raw loudness).
+    var tempoBpm: Float = 110f
+        private set
+    var tempoConfidence: Float = 0f
+        private set
+    private var previousTempoBeatHigh = false
+    private var lastTempoPulseMs = 0L
+    private val tempoIntervalsMs = LongArray(6)
+    private var tempoIntervalCount = 0
+    private var tempoIntervalCursor = 0
 
     private var prevEnergy: Float = 0f
     private var onNoAudioChanged: ((Boolean) -> Unit)? = null
@@ -209,25 +221,63 @@ class AudioEngine {
             if (count == 0) return 0f
             val rms = (sqrt(sumSq / count) / 128.0).toFloat()
             val peakNorm = peak / 128f
-            val blended = (rms * 0.65f + peakNorm * 0.35f) * gain
-            return softKnee(blended, ceiling = 1.45f)
+            val blended = softKnee((rms * 0.65f + peakNorm * 0.35f) * gain, ceiling = 1.45f)
+            // Visualizer FFT magnitudes are often numerically small even for audible
+            // programme material. Expand the useful musical range while keeping the
+            // noise floor quiet, so ordinary listening produces visible movement.
+            if (blended <= 0.018f) return 0f
+            return ((blended - 0.018f) / 0.62f).coerceAtLeast(0f).pow(0.72f).coerceAtMost(1.55f)
         }
 
         val rawBass = bandEnergy(1, bins / 8)
         val rawMid = bandEnergy(bins / 8, bins / 2)
         val rawHigh = bandEnergy(bins / 2, bins - 1)
 
-        bass = bass * 0.72f + rawBass * 0.28f
-        mid = mid * 0.75f + rawMid * 0.25f
-        high = high * 0.78f + rawHigh * 0.22f
-        smoothedBassEnv = smoothedBassEnv * 0.90f + bass * 0.10f
-
-        val energy = bass * 0.65f + mid * 0.25f + high * 0.10f
+        // Fast attack and musical release: transients feel immediate without jittering
+        // every preset continuously. Each band keeps its own envelope and character.
+        fun follow(current: Float, target: Float, attack: Float, release: Float): Float {
+            val coefficient = if (target > current) attack else release
+            return current + (target - current) * coefficient
+        }
+        bass = follow(bass, rawBass * 1.18f, 0.62f, 0.105f).coerceAtMost(1.6f)
+        mid = follow(mid, rawMid * 1.12f, 0.46f, 0.095f).coerceAtMost(1.55f)
+        high = follow(high, rawHigh * 1.24f, 0.56f, 0.16f).coerceAtMost(1.65f)
+        smoothedBassEnv = follow(smoothedBassEnv, bass, 0.22f, 0.045f)
+        val energy = bass * 0.52f + mid * 0.30f + high * 0.18f
         val delta = energy - prevEnergy
         prevEnergy = energy
-        beat = if (delta > 0.055f) min(1f, beat * 0.6f + delta * 4.5f) else max(0f, beat * 0.88f)
+        val transient = (delta - 0.006f).coerceAtLeast(0f) * 13.0f
+        beat = if (transient > beat) follow(beat, transient.coerceAtMost(1.25f), 0.78f, 0.22f)
+               else follow(beat, 0f, 0.0f, 0.075f)
 
-        if (energy > 0.025f) {
+        // Track pulse spacing over several beats so animation speed follows actual tempo
+        // changes rather than merely getting faster whenever the music gets louder.
+        val tempoPulseHigh = beat >= 0.42f
+        val pulseNowMs = SystemClock.elapsedRealtime()
+        if (tempoPulseHigh && !previousTempoBeatHigh) {
+            if (lastTempoPulseMs > 0L) {
+                val interval = pulseNowMs - lastTempoPulseMs
+                if (interval in 300L..1500L) {
+                    tempoIntervalsMs[tempoIntervalCursor] = interval
+                    tempoIntervalCursor = (tempoIntervalCursor + 1) % tempoIntervalsMs.size
+                    tempoIntervalCount = (tempoIntervalCount + 1).coerceAtMost(tempoIntervalsMs.size)
+                    var total = 0L
+                    for (i in 0 until tempoIntervalCount) total += tempoIntervalsMs[i]
+                    val averageMs = total.toFloat() / tempoIntervalCount
+                    val measuredBpm = (60_000f / averageMs).coerceIn(40f, 200f)
+                    tempoBpm += (measuredBpm - tempoBpm) * 0.22f
+                    tempoConfidence = (tempoIntervalCount / 4f).coerceIn(0f, 1f)
+                }
+            }
+            lastTempoPulseMs = pulseNowMs
+        }
+        previousTempoBeatHigh = tempoPulseHigh
+        if (lastTempoPulseMs > 0L && pulseNowMs - lastTempoPulseMs > 2800L) {
+            tempoConfidence = (tempoConfidence - 0.012f).coerceAtLeast(0f)
+            if (tempoConfidence == 0f) lastTempoPulseMs = 0L
+        }
+
+        if (energy > 0.018f) {
             lastActiveAudioMs = SystemClock.elapsedRealtime()
             if (statusText != "Active") statusText = "Active"
             if (isNoAudio) setNoAudioState(false)
