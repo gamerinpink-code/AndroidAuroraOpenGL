@@ -1343,11 +1343,16 @@ object Presets {
             float surgeLen = 1.0 + clamp(uWarpSurge, 0.0, 2.2) * ((type < 1.5) ? 0.95 : 0.35);
             float stretch = (1.0 + uBass * 0.14 + uBeat * 0.10) * surgeLen;
 
-            float len = aStyle.x * stretch;
-            // NX-01 nacelle wakes stay straight and parallel to the ship's
-            // longitudinal axis. The global flight-turn curve made their ribbons
-            // curl away from the engine nozzles during the camera orbit.
-            vec2 bend = (uShipType > 3.5) ? vec2(0.0) :
+            // Discovery's hull is rendered from a high-unit source model with a
+            // 0.0045 render scale. Its trails share that transform, so compensate
+            // their local length and width to keep the wakes visible at ship scale.
+            float discoveryScale = (uShipType > 2.5 && uShipType < 3.5) ? 100.0 : 1.0;
+            float len = aStyle.x * stretch * discoveryScale;
+            float renderWidth = baseWidth * discoveryScale;
+            // NX-01 and Discovery nacelle wakes remain straight and parallel to
+            // their longitudinal axis; the flight-turn curve must not pull them
+            // sideways or hide them behind the ship at oblique views.
+            vec2 bend = (uShipType > 2.5) ? vec2(0.0) :
                 ((type < 1.5) ? uTurnCurve : (uTurnCurve * 0.25));
             vec3 localCenter = anchor + vec3(bend.x * s * s, bend.y * s * s, -s * len);
             vec3 localTan = normalize(vec3(2.0 * bend.x * s, 2.0 * bend.y * s, -len));
@@ -1362,7 +1367,7 @@ object Presets {
             float sideLen = length(sideRaw);
             vec3 sideDir = (sideLen > 0.001) ? (sideRaw / sideLen) : vec3(1.0, 0.0, 0.0);
 
-            float width = baseWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.04 + uBeat * 0.03 + clamp(uWarpSurge, 0.0, 2.0) * 0.18);
+            float width = renderWidth * (1.0 + s * spreadScale) * (1.0 + uBass * 0.04 + uBeat * 0.03 + clamp(uWarpSurge, 0.0, 2.0) * 0.18);
             vec3 worldPos = worldCenter + sideDir * (side * width);
 
             vS = s;
