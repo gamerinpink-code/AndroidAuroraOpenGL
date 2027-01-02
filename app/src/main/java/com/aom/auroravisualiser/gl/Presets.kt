@@ -681,16 +681,48 @@ object Presets {
                 col += mix(vec3(0.09,0.20,0.48), vec3(0.42,0.13,0.58), nebulaB) * softGlow * 0.12;
             }
 
-            // Fine distant pinpricks remain visible between the larger warp streaks.
-            vec2 dustSpace = tunnelPlane * 62.0 + vec2(7.1, uStarFlowPhase * 3.0);
+            // Stable spherical star catalogue. Each fragment is indexed by its
+            // world-space camera ray, not by the ship's warp-tunnel projection.
+            // This prevents stars stretching, folding or disappearing as the
+            // camera passes the bow and stern during a full orbit.
+            vec2 sphereUv = vec2(
+                atan(rd.z, rd.x) * 0.159154943 + 0.5,
+                asin(clamp(rd.y, -1.0, 1.0)) * 0.318309886 + 0.5
+            );
+            sphereUv.x = fract(sphereUv.x + uStarFlowPhase * 0.0008);
+            float latitudeScale = max(cos((sphereUv.y - 0.5) * 3.14159265), 0.18);
+            vec2 starGrid = vec2(420.0, 210.0);
+            vec2 starSpace = sphereUv * starGrid;
+            vec2 starId = floor(starSpace);
+            vec2 starCell = fract(starSpace) - 0.5;
+            float starRnd = hash21(starId);
+            if (starRnd > 0.982) {
+                vec2 starOffset = vec2(hash21(starId + 17.3), hash21(starId + 41.9)) - 0.5;
+                vec2 starDelta = starCell - starOffset * 0.72;
+                starDelta.x *= latitudeScale;
+                float starDistance = length(starDelta);
+                float twinkle = 0.78 + 0.22 * sin(uPhase * (0.7 + starRnd) + starRnd * 51.0);
+                float point = 1.0 - smoothstep(0.018, 0.105, starDistance);
+                float streakChance = smoothstep(0.995, 1.0, starRnd);
+                vec2 streakDelta = vec2(starDelta.x * 0.72, starDelta.y);
+                float streakDistance = length(vec2(max(abs(streakDelta.x) - 0.18 * streakChance, 0.0), streakDelta.y));
+                float streak = (1.0 - smoothstep(0.006, 0.026, streakDistance)) * streakChance;
+                vec3 starTint = (starRnd > 0.997) ? uPalette[1] :
+                    ((starRnd > 0.991) ? uPalette[2] : vec3(0.78, 0.88, 1.0));
+                col += starTint * (point * 0.48 + streak * (0.22 + surgeC * 0.10)) * twinkle;
+            }
+
+            // A sparse second layer adds depth without turning the whole sky
+            // into long radial scratches at extreme camera angles.
+            vec2 dustGrid = vec2(760.0, 380.0);
+            vec2 dustSpace = sphereUv * dustGrid;
             vec2 dustId = floor(dustSpace);
             vec2 dustCell = fract(dustSpace) - 0.5;
-            float dustRnd = hash21(dustId);
-            if (dustRnd > 0.945) {
-                vec2 dustOffset = vec2(hash21(dustId + 8.7), hash21(dustId + 31.4)) - 0.5;
-                float dustTwinkle = 0.72 + 0.28 * sin(uPhase * (1.2 + dustRnd) + dustRnd * 47.0);
-                float dustMask = softStar(dustCell - dustOffset * 0.72, 0.100);
-                col += mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.68) * dustMask * dustTwinkle * 0.34;
+            float dustRnd = hash21(dustId + 93.7);
+            if (dustRnd > 0.989) {
+                float dust = 1.0 - smoothstep(0.012, 0.060, length(dustCell));
+                float dustTwinkle = 0.72 + 0.28 * sin(uPhase * 1.1 + dustRnd * 37.0);
+                col += vec3(0.52, 0.68, 0.82) * dust * dustTwinkle * 0.28;
             }
 
             float ringStarBoost = 0.0;
@@ -710,34 +742,6 @@ object Presets {
                     ringTint = mix(ringTint, uPalette[2], age * 0.22);
                     col += ringTint * shell * breakup * radFade * amp * 0.16;
                     ringStarBoost += shell * radFade * amp;
-                }
-            }
-
-            float streakBoost = 0.88 + surgeC * 1.12;
-            for (int layer = 0; layer < 5; layer++) {
-                float fl = float(layer);
-                float depth = fract(fl * 0.20 + uStarFlowPhase);
-                float zScale = mix(23.0, 1.10, depth);
-                float fade = smoothstep(0.015, 0.15, depth) * (1.0 - smoothstep(0.86, 1.0, depth));
-                vec2 starSpace = tunnelPlane * zScale + fl * 19.7;
-                vec2 id = floor(starSpace);
-                vec2 gv = fract(starSpace) - 0.5;
-                float rnd = hash21(id + fl * 11.3);
-
-                if (rnd > 0.43) {
-                    vec2 offset = vec2(rnd - 0.5, fract(rnd * 27.3) - 0.5) * 0.66;
-                    vec2 delta = gv - offset;
-                    float along = dot(delta, radialDir);
-                    float perp = dot(delta, tangDir);
-                    float depthBoost = mix(0.72, 1.24, depth);
-                    float streakLen = (0.028 + depth * (0.165 + bassC * 0.155 + beatC * 0.125) * min(rad, 1.8) * 1.80) * streakBoost * depthBoost;
-                    float width = mix(0.010, 0.021, depth) * (1.0 + surgeC * 0.10);
-                    float dStreak = length(vec2(max(abs(along) - streakLen, 0.0), perp));
-                    float starMask = (1.0 - smoothstep(0.0, width, dStreak)) * fade;
-                    float hotCore = (1.0 - smoothstep(0.0, width * 0.34, dStreak)) * fade;
-                    vec3 starTint = (rnd > 0.91) ? uPalette[1] : ((rnd > 0.78) ? uPalette[2] : mix(uPalette[3], vec3(0.86, 0.94, 1.0), 0.62));
-                    float boost = (1.08 + highC * 0.42 + beatC * 0.36 + ringStarBoost * 0.26 + surgeC * 0.34) * depthBoost;
-                    col += mix(starTint, vec3(1.0), hotCore * 0.88) * starMask * boost * forwardView;
                 }
             }
 
