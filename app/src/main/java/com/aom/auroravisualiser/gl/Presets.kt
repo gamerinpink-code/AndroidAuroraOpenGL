@@ -708,7 +708,10 @@ object Presets {
                 atan(rd.z, rd.x) * 0.159154943 + 0.5,
                 asin(clamp(rd.y, -1.0, 1.0)) * 0.318309886 + 0.5
             );
-            sphereUv.x = fract(sphereUv.x + uStarFlowPhase * 0.0008);
+            // Move the spherical star catalogue through the camera at a visible,
+            // continuous cruise rate. The old 0.0008 multiplier was effectively
+            // static even though the phase was advancing every frame.
+            sphereUv.x = fract(sphereUv.x + uStarFlowPhase * (0.055 + surgeC * 0.018));
             float latitudeScale = max(cos((sphereUv.y - 0.5) * 3.14159265), 0.18);
             vec2 starGrid = vec2(420.0, 210.0);
             vec2 starSpace = sphereUv * starGrid;
@@ -739,6 +742,29 @@ object Presets {
                 vec3 starTint = (starRnd > 0.997) ? uPalette[1] :
                     ((starRnd > 0.991) ? uPalette[2] : vec3(0.78, 0.88, 1.0));
                 col += starTint * (point * 0.78 + streak * (0.20 + surgeC * 0.10) * streakPulse) * twinkle;
+            }
+
+            // Forward-flight star streaks. These are generated from a fixed
+            // perspective grid in the ship's forward hemisphere, then advected
+            // continuously along the flight axis. A fixed grid avoids per-frame
+            // particle allocation and gives nearby stars longer, faster streaks.
+            if (forwardView > 0.01 && rad < 1.55) {
+                vec2 flightGrid = tunnelPlane * 27.0;
+                flightGrid -= radialDir * (uStarFlowPhase * (5.0 + surgeC * 5.0));
+                vec2 flightCell = floor(flightGrid);
+                vec2 flightLocal = fract(flightGrid) - 0.5;
+                float flightRnd = hash21(flightCell + 127.4);
+                float flightChance = smoothstep(0.875, 0.995, flightRnd);
+                float along = dot(flightLocal, radialDir);
+                float across = dot(flightLocal, tangDir);
+                float streakLength = flightChance * (0.16 + surgeC * 0.22 + bassC * 0.08);
+                float streakAcross = 1.0 - smoothstep(0.012, 0.035, abs(across));
+                float streakAlong = 1.0 - smoothstep(streakLength, streakLength + 0.055, abs(along));
+                float nearBoost = 0.45 + smoothstep(0.12, 1.35, rad) * 0.75;
+                float flightPulse = 0.68 + 0.32 * sin(uPhase * 1.8 + flightRnd * 47.0);
+                vec3 flightTint = mix(vec3(0.58, 0.78, 0.96), uPalette[1], 0.24 + highC * 0.18);
+                col += flightTint * streakAcross * streakAlong * flightChance
+                    * nearBoost * flightPulse * (0.18 + bassC * 0.18 + beatC * 0.12 + surgeC * 0.12);
             }
 
             // A sparse second layer adds depth without turning the whole sky
