@@ -1243,25 +1243,26 @@ class StarshipMesh {
     // NX-01's hull is supplied by Nx01Model. This function only provides
     // audio-reactive warp ribbons and soft nozzle flares in the same local coordinates.
     private fun buildEnterpriseNX01(sb: ShipBuffers) {
-        // The imported NX-01 bundle is normalized to one unit of bow-to-stern
-        // length. Its twin nacelle exhausts sit farther outboard and aft than
-        // the legacy placeholder coordinates used by the original proxy hull.
-        // Anchor the warp ribbons directly at the two nozzle faces and keep
-        // their bright cores short before they diffuse into the wake.
+        // The imported mesh is normalized to x +/-0.302 and z +/-0.5.
+        // Keep both exhaust effects inside that envelope, at the aft ends of
+        // the outboard nacelles. The previous x/z anchors were outside the
+        // actual model bounds, which made the nacelle wakes look detached.
+        val portExhaust = Vec3(0.245f, 0.012f, -0.472f)
+        val starboardExhaust = Vec3(-0.245f, 0.012f, -0.472f)
         uploadTrails(
             sb,
             listOf(
-                // Compact, near-nozzle plasma wakes aligned with the ship's aft axis.
-                // The earlier ribbons were too long and needle-thin at the NX-01 render scale.
-                TrailSpec(Vec3(0.347f, 0.084f, -0.744f), 0.018f, 0.58f, 0.56f, 0.82f, 12.0f, 0f),
-                TrailSpec(Vec3(-0.347f, 0.084f, -0.744f), 0.018f, 0.58f, 0.56f, 0.82f, 12.0f, 0f)
+                // Short, narrow, straight aft wakes. Avoid oversized billboard
+                // spread so they remain visually attached at oblique camera angles.
+                TrailSpec(portExhaust, 0.010f, 0.30f, 0.34f, 0.92f, 8.0f, 0f),
+                TrailSpec(starboardExhaust, 0.010f, 0.30f, 0.34f, 0.92f, 8.0f, 0f)
             )
         )
         uploadBeacons(
             sb,
             listOf(
-                Triple(Vec3(0.347f, 0.084f, -0.744f), 0.034f, 3f),
-                Triple(Vec3(-0.347f, 0.084f, -0.744f), 0.034f, 3f)
+                Triple(portExhaust, 0.018f, 3f),
+                Triple(starboardExhaust, 0.018f, 3f)
             )
         )
     }
