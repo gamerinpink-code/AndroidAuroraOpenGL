@@ -607,10 +607,12 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         if (shipFlowTime > 6283.1853f) {
             shipFlowTime -= 6283.1853f
         }
+        // Keep the starfield phase continuous. Wrapping at 1.0 caused the
+        // exact same star catalogue to replay every few seconds, which made
+        // forward travel visibly snap back to its starting pattern.
+        // The shader uses fract() for its coordinates, so a monotonic phase
+        // gives effectively endless travel without recycling a short loop.
         starFlowPhase += flowStep * 0.48f
-        if (starFlowPhase >= 1f) {
-            starFlowPhase -= floor(starFlowPhase)
-        }
         // Variable-geometry pylons smoothly sweep higher (~24 deg cruise -> ~39 deg full warp boost!)
         val targetNacAngle = (0.42f + shipBass * 0.19f + shipBeat * 0.20f + shipMid * 0.07f).coerceIn(0.40f, 0.78f)
         nacelleAngleRad += (targetNacAngle - nacelleAngleRad) * (dt * 3.2f).coerceIn(0f, 1f)
@@ -773,23 +775,25 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             warpUpX = shipModelMatrix[4]; warpUpY = shipModelMatrix[5]; warpUpZ = shipModelMatrix[6]
             warpFwdX = sfx; warpFwdY = sfy; warpFwdZ = sfz
 
-            // Hero camera: predominantly a forward-looking aft chase, with an
-            // occasional short cinematic orbit. The old continuously increasing
-            // azimuth made every ship circle endlessly like a showroom turntable.
-            // Keep a long calm chase interval, then ease through one complete orbit
-            // before settling smoothly back behind the ship.
+            // The aft chase is the permanent default. A slow, restrained
+            // cinematic pass occasionally lifts to a genuine overhead angle,
+            // then returns to the chase position. It never makes a full orbit.
             val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
             val chaseAz = 0.035f * sin(t * 0.105f) + 0.018f * sin(t * 0.23f + 0.7f)
             val chaseEl = 0.105f + 0.035f * sin(t * 0.12f + 0.5f)
-            val orbitCycle = t % 58.0f
-            val orbitStart = 43.0f
-            val orbitDuration = 12.0f
+            val orbitCycle = t % 72.0f
+            val orbitStart = 48.0f
+            val orbitDuration = 20.0f
             val orbitProgress = ((orbitCycle - orbitStart) / orbitDuration).coerceIn(0f, 1f)
-            val orbitBlend = if (orbitCycle >= orbitStart && orbitCycle < orbitStart + orbitDuration) {
+            val orbitActive = orbitCycle >= orbitStart && orbitCycle < orbitStart + orbitDuration
+            val orbitBlend = if (orbitActive) {
                 orbitProgress * orbitProgress * (3f - 2f * orbitProgress)
             } else 0f
-            val orbitAz = orbitProgress * (Math.PI.toFloat() * 2f)
-            val orbitEl = 0.10f + 0.20f * sin(orbitProgress * Math.PI.toFloat() * 2f)
+            // A shallow side-to-side sweep, with elevation always above 0.65 rad
+            // at the cinematic midpoint so the ship is clearly seen from above.
+            val overheadArc = sin(orbitProgress * Math.PI.toFloat())
+            val orbitAz = overheadArc * 0.72f
+            val orbitEl = 0.72f + 0.07f * overheadArc
             val camAz = chaseAz + orbitAz * orbitBlend
             val camEl = chaseEl + (orbitEl - chaseEl) * orbitBlend
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
