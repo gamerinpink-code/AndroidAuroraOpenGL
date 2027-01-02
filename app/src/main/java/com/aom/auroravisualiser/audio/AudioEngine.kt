@@ -220,8 +220,12 @@ class AudioEngine {
             if (count == 0) return 0f
             val rms = (sqrt(sumSq / count) / 128.0).toFloat()
             val peakNorm = peak / 128f
-            val blended = (rms * 0.65f + peakNorm * 0.35f) * gain
-            return softKnee(blended, ceiling = 1.45f)
+            val blended = softKnee((rms * 0.65f + peakNorm * 0.35f) * gain, ceiling = 1.45f)
+            // Visualizer FFT magnitudes are often numerically small even for audible
+            // programme material. Expand the useful musical range while keeping the
+            // noise floor quiet, so ordinary listening produces visible movement.
+            if (blended <= 0.018f) return 0f
+            return ((blended - 0.018f) / 0.62f).coerceAtLeast(0f).pow(0.72f).coerceAtMost(1.55f)
         }
 
         val rawBass = bandEnergy(1, bins / 8)
@@ -241,7 +245,7 @@ class AudioEngine {
         val energy = bass * 0.52f + mid * 0.30f + high * 0.18f
         val delta = energy - prevEnergy
         prevEnergy = energy
-        val transient = (delta - 0.010f).coerceAtLeast(0f) * 8.0f
+        val transient = (delta - 0.006f).coerceAtLeast(0f) * 13.0f
         beat = if (transient > beat) follow(beat, transient.coerceAtMost(1.25f), 0.78f, 0.22f)
                else follow(beat, 0f, 0.0f, 0.075f)
 
@@ -272,7 +276,7 @@ class AudioEngine {
             if (tempoConfidence == 0f) lastTempoPulseMs = 0L
         }
 
-        if (energy > 0.025f) {
+        if (energy > 0.018f) {
             lastActiveAudioMs = SystemClock.elapsedRealtime()
             if (statusText != "Active") statusText = "Active"
             if (isNoAudio) setNoAudioState(false)
