@@ -1001,11 +1001,17 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             } else if (isNX01) {
                 // Gemini's multi-part NX-01 mesh and PBR maps are rendered by their own
                 // material-aware pipeline; no Discovery geometry or legacy decals involved.
+                // The imported NX-01 contains thin swept pylon surfaces with
+                // mixed source winding. Back-face culling made those supports vanish
+                // at some orbit angles, visually detaching the nacelles. Render this
+                // multi-part asset two-sided; restore culling for the other passes.
+                GLES30.glDisable(GLES30.GL_CULL_FACE)
                 nx01Model.draw(
                     viewProjMatrix, shipRenderMatrix,
                     camPosX, camPosY, camPosZ,
                     flowTime, effectiveBass, effectiveBeat
                 )
+                GLES30.glEnable(GLES30.GL_CULL_FACE)
             } else {
                 GLES30.glUseProgram(starshipProgram)
                 if (shipViewProjLoc >= 0) GLES30.glUniformMatrix4fv(shipViewProjLoc, 1, false, viewProjMatrix, 0)
