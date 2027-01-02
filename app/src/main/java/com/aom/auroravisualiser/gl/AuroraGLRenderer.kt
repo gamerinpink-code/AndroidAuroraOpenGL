@@ -773,17 +773,27 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             warpUpX = shipModelMatrix[4]; warpUpY = shipModelMatrix[5]; warpUpZ = shipModelMatrix[6]
             warpFwdX = sfx; warpFwdY = sfy; warpFwdZ = sfz
 
-            // Cinematic 360-degree orbit camera. The slow sweep carries the view
-            // from aft, around both sides, across the bow and back again. Because the
-            // background pass uses this same view/projection, planets and starfield
-            // pan naturally with the camera rather than sliding independently.
-            // Small harmonic offsets keep the movement organic instead of mechanical.
+            // Hero camera: predominantly a forward-looking aft chase, with an
+            // occasional short cinematic orbit. The old continuously increasing
+            // azimuth made every ship circle endlessly like a showroom turntable.
+            // Keep a long calm chase interval, then ease through one complete orbit
+            // before settling smoothly back behind the ship.
             val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
-            val orbitSweep = t * 0.10f
-            val camAz = orbitSweep + 0.40f * sin(t * 0.16f + 0.4f) + 0.13f * cos(t * 0.29f)
-            val camEl = 0.12f + 0.17f * sin(t * 0.19f + 1.0f) - 0.04f * sin(t * 0.08f)
+            val chaseAz = 0.035f * sin(t * 0.105f) + 0.018f * sin(t * 0.23f + 0.7f)
+            val chaseEl = 0.105f + 0.035f * sin(t * 0.12f + 0.5f)
+            val orbitCycle = t % 58.0f
+            val orbitStart = 43.0f
+            val orbitDuration = 12.0f
+            val orbitProgress = ((orbitCycle - orbitStart) / orbitDuration).coerceIn(0f, 1f)
+            val orbitBlend = if (orbitCycle >= orbitStart && orbitCycle < orbitStart + orbitDuration) {
+                orbitProgress * orbitProgress * (3f - 2f * orbitProgress)
+            } else 0f
+            val orbitAz = orbitProgress * (Math.PI.toFloat() * 2f)
+            val orbitEl = 0.10f + 0.20f * sin(orbitProgress * Math.PI.toFloat() * 2f)
+            val camAz = chaseAz + orbitAz * orbitBlend
+            val camEl = chaseEl + (orbitEl - chaseEl) * orbitBlend
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
-            val camDist = (baseCamDist * if (isDiscoveryView) 0.88f else 0.94f) - 0.30f * sin(t * 0.26f) - shipBeat * 0.10f
+            val camDist = (baseCamDist * if (isDiscoveryView) 0.88f else 0.94f) - 0.18f * sin(t * 0.13f) - shipBeat * 0.10f
 
             val ox = sin(camAz) * cos(camEl) * camDist
             val oy = sin(camEl) * camDist
