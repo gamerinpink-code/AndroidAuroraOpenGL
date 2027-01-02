@@ -546,7 +546,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         val beat = audioEngine.beat
         val flowTime = globalFlowTime
 
-        val instantActivity = (bass * 0.45f + mid * 0.30f + high * 0.25f + beat * 0.55f).coerceIn(0f, 2.0f)
+        val instantActivity = (bass * 0.65f + mid * 0.38f + high * 0.30f + beat * 0.78f).coerceIn(0f, 2.8f)
         val tempoLerp = if (instantActivity > smoothedTempoEnergy) dt * 2.8f else dt * 1.05f
         smoothedTempoEnergy += (instantActivity - smoothedTempoEnergy) * tempoLerp.coerceIn(0f, 1f)
 
@@ -566,19 +566,19 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             phase -= 6283.185f
         }
 
-        val shipAttack = (dt * 8.5f).coerceIn(0f, 1f)
-        val shipDecay = (dt * 2.2f).coerceIn(0f, 1f)
+        val shipAttack = (dt * 12.0f).coerceIn(0f, 1f)
+        val shipDecay = (dt * 2.6f).coerceIn(0f, 1f)
         shipBass += (bass - shipBass) * if (bass > shipBass) shipAttack else shipDecay
-        shipMid += (mid - shipMid) * if (mid > shipMid) (dt * 5.2f).coerceIn(0f, 1f) else (dt * 1.9f).coerceIn(0f, 1f)
-        shipHigh += (high - shipHigh) * if (high > shipHigh) (dt * 7.0f).coerceIn(0f, 1f) else (dt * 2.8f).coerceIn(0f, 1f)
-        shipBeat += (beat - shipBeat) * if (beat > shipBeat) (dt * 8.0f).coerceIn(0f, 1f) else (dt * 1.65f).coerceIn(0f, 1f)
+        shipMid += (mid - shipMid) * if (mid > shipMid) (dt * 7.0f).coerceIn(0f, 1f) else (dt * 2.5f).coerceIn(0f, 1f)
+        shipHigh += (high - shipHigh) * if (high > shipHigh) (dt * 9.0f).coerceIn(0f, 1f) else (dt * 3.5f).coerceIn(0f, 1f)
+        shipBeat += (beat - shipBeat) * if (beat > shipBeat) (dt * 12.0f).coerceIn(0f, 1f) else (dt * 2.0f).coerceIn(0f, 1f)
 
         shipPhase += tempoDt * (0.85f + (shipBass * 0.42f + shipMid * 0.24f + shipBeat * 0.30f).coerceAtMost(0.75f))
         if (shipPhase > 6283.185f) {
             shipPhase -= 6283.185f
         }
         // ~3x faster exhilarating warp speed at cruise, surging hard on bass & beat drops!
-        val flowStep = tempoDt * (1.08f + (shipBass * 1.12f + shipBeat * 1.18f + shipMid * 0.48f + shipHigh * 0.16f).coerceAtMost(2.10f))
+        val flowStep = tempoDt * (0.92f + (shipBass * 1.65f + shipBeat * 1.90f + shipMid * 0.65f + shipHigh * 0.28f).coerceAtMost(3.35f))
         shipFlowTime += flowStep
         if (pendingShipIndex != null || warpPhase != 0f) {
             val dtWarp = dt.coerceIn(0f, 0.05f)
@@ -614,7 +614,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         // gives effectively endless travel without recycling a short loop.
         starFlowPhase += flowStep * 0.48f
         // Variable-geometry pylons smoothly sweep higher (~24 deg cruise -> ~39 deg full warp boost!)
-        val targetNacAngle = (0.42f + shipBass * 0.19f + shipBeat * 0.20f + shipMid * 0.07f).coerceIn(0.40f, 0.78f)
+        val targetNacAngle = (0.42f + shipBass * 0.24f + shipBeat * 0.24f + shipMid * 0.09f).coerceIn(0.40f, 0.88f)
         nacelleAngleRad += (targetNacAngle - nacelleAngleRad) * (dt * 3.2f).coerceIn(0f, 1f)
 
         val presetIdx = activePresetIndex.coerceIn(0, programs.lastIndex)
@@ -735,7 +735,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             Matrix.rotateM(headRotMatrix, 0, Math.toDegrees((-shipPitch).toDouble()).toFloat(), 1f, 0f, 0f)
 
             // Build full banked ship model matrix (surge slightly forward on bass/beat drops)
-            val surgeZ = (shipBass * 0.14f + shipBeat * 0.12f).coerceAtMost(0.32f)
+            val surgeZ = (shipBass * 0.22f + shipBeat * 0.24f).coerceAtMost(0.48f)
             Matrix.setIdentityM(shipModelMatrix, 0)
             Matrix.rotateM(shipModelMatrix, 0, Math.toDegrees(shipYaw.toDouble()).toFloat(), 0f, 1f, 0f)
             Matrix.rotateM(shipModelMatrix, 0, Math.toDegrees((-shipPitch).toDouble()).toFloat(), 1f, 0f, 0f)
@@ -832,7 +832,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             upY = u0y
             upZ = u0z
 
-            val baseFovScale = (1.54f - shipBeat * 0.055f - shipBass * 0.035f).coerceIn(1.36f, 1.72f)
+            val baseFovScale = (1.54f - shipBeat * 0.105f - shipBass * 0.075f).coerceIn(1.28f, 1.72f)
             val baseFovYDeg = Math.toDegrees(2.0 * atan((0.5 / baseFovScale).toDouble())).toFloat()
             val aspect = (width / height.coerceAtLeast(1f)).coerceAtLeast(0.35f)
             val fovYDeg = if (aspect < 1.0f) {
