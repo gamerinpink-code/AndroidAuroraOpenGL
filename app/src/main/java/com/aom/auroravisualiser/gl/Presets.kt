@@ -708,10 +708,10 @@ object Presets {
                 atan(rd.z, rd.x) * 0.159154943 + 0.5,
                 asin(clamp(rd.y, -1.0, 1.0)) * 0.318309886 + 0.5
             );
-            // Move the spherical star catalogue through the camera at a visible,
-            // continuous cruise rate. The old 0.0008 multiplier was effectively
-            // static even though the phase was advancing every frame.
-            sphereUv.x = fract(sphereUv.x + uStarFlowPhase * (0.055 + surgeC * 0.018));
+            // Keep the spherical star catalogue fixed in world space.
+            // Camera pans/orbits naturally reveal different stars; do not add a
+            // second screen-horizontal scroll, which makes the ship appear to
+            // fly sideways during an otherwise steady cinematic camera pass.
             float latitudeScale = max(cos((sphereUv.y - 0.5) * 3.14159265), 0.18);
             vec2 starGrid = vec2(420.0, 210.0);
             vec2 starSpace = sphereUv * starGrid;
