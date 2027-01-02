@@ -1289,7 +1289,11 @@ object Presets {
             float stretch = (1.0 + uBass * 0.14 + uBeat * 0.10) * surgeLen;
 
             float len = aStyle.x * stretch;
-            vec2 bend = (type < 1.5) ? uTurnCurve : (uTurnCurve * 0.25);
+            // NX-01 nacelle wakes stay straight and parallel to the ship's
+            // longitudinal axis. The global flight-turn curve made their ribbons
+            // curl away from the engine nozzles during the camera orbit.
+            vec2 bend = (uShipType > 3.5) ? vec2(0.0) :
+                ((type < 1.5) ? uTurnCurve : (uTurnCurve * 0.25));
             vec3 localCenter = anchor + vec3(bend.x * s * s, bend.y * s * s, -s * len);
             vec3 localTan = normalize(vec3(2.0 * bend.x * s, 2.0 * bend.y * s, -len));
 
