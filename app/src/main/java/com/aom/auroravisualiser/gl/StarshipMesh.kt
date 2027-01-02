@@ -1243,26 +1243,26 @@ class StarshipMesh {
     // NX-01's hull is supplied by Nx01Model. This function only provides
     // audio-reactive warp ribbons and soft nozzle flares in the same local coordinates.
     private fun buildEnterpriseNX01(sb: ShipBuffers) {
-        // The imported mesh is normalized to x +/-0.302 and z +/-0.5.
-        // Keep both exhaust effects inside that envelope, at the aft ends of
-        // the outboard nacelles. The previous x/z anchors were outside the
-        // actual model bounds, which made the nacelle wakes look detached.
-        val portExhaust = Vec3(0.245f, 0.012f, -0.472f)
-        val starboardExhaust = Vec3(-0.245f, 0.012f, -0.472f)
+        // Coordinates are taken from the source NX-01 generator, then divided
+        // by its measured 225-unit bow-to-stern length: NAC_X=51.8, NAC_Y=12.6,
+        // NAC_TAIL=-112.5. These are the actual centres of the two aft nozzle
+        // faces in the normalized mesh, not approximate points inside the hull.
+        val portExhaust = Vec3(0.2302f, 0.0560f, -0.5000f)
+        val starboardExhaust = Vec3(-0.2302f, 0.0560f, -0.5000f)
         uploadTrails(
             sb,
             listOf(
                 // Short, narrow, straight aft wakes. Avoid oversized billboard
                 // spread so they remain visually attached at oblique camera angles.
-                TrailSpec(portExhaust, 0.010f, 0.30f, 0.34f, 0.92f, 8.0f, 0f),
-                TrailSpec(starboardExhaust, 0.010f, 0.30f, 0.34f, 0.92f, 8.0f, 0f)
+                TrailSpec(portExhaust, 0.014f, 0.28f, 0.36f, 0.88f, 8.0f, 0f),
+                TrailSpec(starboardExhaust, 0.014f, 0.28f, 0.36f, 0.88f, 8.0f, 0f)
             )
         )
         uploadBeacons(
             sb,
             listOf(
-                Triple(portExhaust, 0.018f, 3f),
-                Triple(starboardExhaust, 0.018f, 3f)
+                Triple(portExhaust, 0.022f, 3f),
+                Triple(starboardExhaust, 0.022f, 3f)
             )
         )
     }
