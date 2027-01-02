@@ -718,15 +718,16 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             val yawRate = (nextYaw - shipYaw) / eps
             val pitchRate = (nextPitch - shipPitch) / eps
 
-            // Only a restrained, brief bank on genuine heading changes. The ship
-            // spends most of its time level instead of leaning continuously.
-            val shipRoll = (-yawRate * 0.48f).coerceIn(-0.055f, 0.055f)
+            // Keep the vessel upright during cruise. Any future manoeuvre bank
+            // must be an explicit, short-lived event, never a continuous yaw response.
+            val shipRoll = 0f
 
-            // Smooth curved plasma wake trailing behind the ship's turn rate
-            val targetCurveX = (-yawRate * 4.4f).coerceIn(-1.15f, 1.15f)
-            val targetCurveY = (pitchRate * 4.0f).coerceIn(-0.75f, 0.75f)
-            turnCurveX += (targetCurveX - turnCurveX) * (dt * 4.0f).coerceIn(0f, 1f)
-            turnCurveY += (targetCurveY - turnCurveY) * (dt * 4.0f).coerceIn(0f, 1f)
+            // Keep the exhaust wake almost straight during ordinary flight.
+            // Large turn-curve values made the nacelle ribbons flare sideways.
+            val targetCurveX = (-yawRate * 1.15f).coerceIn(-0.16f, 0.16f)
+            val targetCurveY = (pitchRate * 1.10f).coerceIn(-0.10f, 0.10f)
+            turnCurveX += (targetCurveX - turnCurveX) * (dt * 2.8f).coerceIn(0f, 1f)
+            turnCurveY += (targetCurveY - turnCurveY) * (dt * 2.8f).coerceIn(0f, 1f)
 
             // Build ship heading matrix (without roll) for orbiting chase camera framing
             Matrix.setIdentityM(headRotMatrix, 0)
@@ -777,47 +778,31 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             warpUpX = shipModelMatrix[4]; warpUpY = shipModelMatrix[5]; warpUpZ = shipModelMatrix[6]
             warpFwdX = sfx; warpFwdY = sfy; warpFwdZ = sfz
 
-            // The aft chase is the permanent default. A slow, restrained
-            // cinematic pass occasionally lifts to a genuine overhead angle,
-            // then returns to the chase position. It never makes a full orbit.
+            // Stable aft chase camera: no orbit cycle, no sweeping side aim and
+            // no timed overhead pass. The camera follows the ship's heading while
+            // keeping a constant, level horizon and a predictable composition.
             val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
-            val chaseAz = 0.035f * sin(t * 0.105f) + 0.018f * sin(t * 0.23f + 0.7f)
-            val chaseEl = 0.105f + 0.035f * sin(t * 0.12f + 0.5f)
-            val orbitCycle = t % 72.0f
-            val orbitStart = 48.0f
-            val orbitDuration = 20.0f
-            val orbitProgress = ((orbitCycle - orbitStart) / orbitDuration).coerceIn(0f, 1f)
-            val orbitActive = orbitCycle >= orbitStart && orbitCycle < orbitStart + orbitDuration
-            val orbitBlend = if (orbitActive) {
-                orbitProgress * orbitProgress * (3f - 2f * orbitProgress)
-            } else 0f
-            // A shallow side-to-side sweep, with elevation always above 0.65 rad
-            // at the cinematic midpoint so the ship is clearly seen from above.
-            val overheadArc = sin(orbitProgress * Math.PI.toFloat())
-            val orbitAz = overheadArc * 0.72f
-            val orbitEl = 0.72f + 0.07f * overheadArc
-            val camAz = chaseAz + orbitAz * orbitBlend
-            val camEl = chaseEl + (orbitEl - chaseEl) * orbitBlend
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
-            val camDist = (baseCamDist * if (isDiscoveryView) 0.88f else 0.94f) - 0.18f * sin(t * 0.13f) - shipBeat * 0.10f
-
-            val ox = sin(camAz) * cos(camEl) * camDist
+            val camDist = baseCamDist * if (isDiscoveryView) 0.92f else 0.98f
+            val camEl = 0.13f
+            val ox = 0f
             val oy = sin(camEl) * camDist
-            val oz = -cos(camAz) * cos(camEl) * camDist
+            val oz = -cos(camEl) * camDist
 
-            val shakeMag = (shipBass * shipBass * 0.008f + shipBeat * 0.008f).coerceAtMost(0.018f)
+            val shakeMag = (shipBass * shipBass * 0.0015f + shipBeat * 0.0015f).coerceAtMost(0.0035f)
             val shakeX = sin(shipPhase * 22.0f) * shakeMag
-            val shakeY = cos(shipPhase * 27.0f) * shakeMag * 0.8f
+            val shakeY = cos(shipPhase * 27.0f) * shakeMag * 0.45f
 
-            // Rotate aft offset by ship heading (without full ship roll so banking clearly pops!)
+            // Place the camera behind the ship in its local heading frame.
             camPosX = headRotMatrix[0] * ox + headRotMatrix[4] * oy + headRotMatrix[8] * oz + shakeX
             camPosY = headRotMatrix[1] * ox + headRotMatrix[5] * oy + headRotMatrix[9] * oz + shakeY
             camPosZ = headRotMatrix[2] * ox + headRotMatrix[6] * oy + headRotMatrix[10] * oz
 
-            // Lead aim smoothly across frame so Voyager weaves dynamically instead of staying dead-center
-            val lx = -0.82f * sin(t * 0.22f) - sin(camAz) * 0.20f
-            val ly = -0.22f * sin(t * 0.17f + 0.9f) + 0.08f
-            val lz = 0.38f
+            // Aim just ahead of the ship centre. The target does not sweep around
+            // the screen, so the vessel remains framed consistently through a track.
+            val lx = 0f
+            val ly = 0.055f
+            val lz = 0.42f
             val targetX = headRotMatrix[0] * lx + headRotMatrix[4] * ly + headRotMatrix[8] * lz
             val targetY = headRotMatrix[1] * lx + headRotMatrix[5] * ly + headRotMatrix[9] * lz
             val targetZ = headRotMatrix[2] * lx + headRotMatrix[6] * ly + headRotMatrix[10] * lz
@@ -839,16 +824,13 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             val u0y = r0z * fwdX - r0x * fwdZ
             val u0z = r0x * fwdY - r0y * fwdX
 
-            // Follow only ~20% of ship roll so you dramatically see Voyager lean into curves
-            val camRoll = shipRoll * 0.20f
-            val cr = cos(camRoll)
-            val sr = sin(camRoll)
-            rightX = r0x * cr + u0x * sr
-            rightY = r0y * cr + u0y * sr
-            rightZ = r0z * cr + u0z * sr
-            upX = -r0x * sr + u0x * cr
-            upY = -r0y * sr + u0y * cr
-            upZ = -r0z * sr + u0z * cr
+            // World-up horizon lock. Camera roll is deliberately zero during cruise.
+            rightX = r0x
+            rightY = r0y
+            rightZ = r0z
+            upX = u0x
+            upY = u0y
+            upZ = u0z
 
             val baseFovScale = (1.54f - shipBeat * 0.055f - shipBass * 0.035f).coerceIn(1.36f, 1.72f)
             val baseFovYDeg = Math.toDegrees(2.0 * atan((0.5 / baseFovScale).toDouble())).toFloat()
