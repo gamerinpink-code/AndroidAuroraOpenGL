@@ -767,6 +767,26 @@ object Presets {
                     * nearBoost * flightPulse * (0.18 + bassC * 0.18 + beatC * 0.12 + surgeC * 0.12);
             }
 
+            // Edge-only radial streaks keep the centre clear around the ship.
+            if (forwardView > 0.01 && rad > 0.38 && rad < 2.05) {
+                float edge = smoothstep(0.38, 0.82, rad);
+                vec2 edgeGrid = tunnelPlane * 38.0 - radialDir * (uStarFlowPhase * (8.0 + surgeC * 10.0));
+                vec2 edgeId = floor(edgeGrid);
+                vec2 edgeLocal = fract(edgeGrid) - 0.5;
+                float edgeRnd = hash21(edgeId + 281.7);
+                float edgeChance = smoothstep(0.80, 0.985, edgeRnd);
+                float edgeAlong = dot(edgeLocal, radialDir);
+                float edgeAcross = dot(edgeLocal, tangDir);
+                float edgeLength = edgeChance * edge * (0.10 + surgeC * 0.38 + bassC * 0.12);
+                float edgeLine = (1.0 - smoothstep(0.006, 0.025, abs(edgeAcross)))
+                    * (1.0 - smoothstep(edgeLength, edgeLength + 0.065, abs(edgeAlong)));
+                float edgeFade = 1.0 - smoothstep(1.55, 2.05, rad);
+                float edgePulse = 0.65 + 0.35 * sin(uPhase * 2.0 + edgeRnd * 53.0);
+                vec3 edgeTint = mix(vec3(0.52, 0.72, 0.98), uPalette[1], 0.28 + highC * 0.16);
+                col += edgeTint * edgeLine * edgeChance * edge * edgeFade * edgePulse
+                    * (0.18 + surgeC * 0.20 + bassC * 0.10 + beatC * 0.08);
+            }
+
             // A sparse second layer adds depth without turning the whole sky
             // into long radial scratches at extreme camera angles.
             vec2 dustGrid = vec2(760.0, 380.0);
@@ -795,7 +815,7 @@ object Presets {
                         * cos(radialDir.y * 2.7 - uPhase * 0.35);
                     vec3 ringTint = mix(uPalette[3], uPalette[1], 0.38 * (1.0 - age));
                     ringTint = mix(ringTint, uPalette[2], age * 0.22);
-                    col += ringTint * shell * breakup * radFade * amp * 0.16;
+                    col += ringTint * shell * breakup * radFade * amp * (0.42 + beatC * 0.10);
                     ringStarBoost += shell * radFade * amp;
                 }
             }

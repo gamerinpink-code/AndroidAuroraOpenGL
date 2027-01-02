@@ -660,7 +660,7 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         if (isStardust) {
             if (beat > 0.36f && (beat - prevRawBeat) > 0.12f && timeSinceLastRingSec >= 0.95f) {
                 shockRingAge[nextShockRingIdx] = 0f
-                shockRingAmp[nextShockRingIdx] = beat.coerceIn(0.35f, 0.95f)
+                shockRingAmp[nextShockRingIdx] = (0.78f + beat * 0.42f).coerceIn(0.78f, 1.35f)
                 nextShockRingIdx = (nextShockRingIdx + 1) % MAX_SHOCK_RINGS
                 timeSinceLastRingSec = 0f
             }
@@ -1042,7 +1042,11 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
 
         GLES30.glUseProgram(warpTrailProgram)
         if (trailViewProjLoc >= 0) GLES30.glUniformMatrix4fv(trailViewProjLoc, 1, false, viewProjMatrix, 0)
-        if (trailModelLoc >= 0) GLES30.glUniformMatrix4fv(trailModelLoc, 1, false, shipRenderMatrix, 0)
+        // Discovery's imported hull uses large GLB source units, while procedural
+        // exhaust anchors are normalized. Do not shrink its trails with the hull.
+        if (trailModelLoc >= 0) GLES30.glUniformMatrix4fv(
+            trailModelLoc, 1, false, if (isDiscovery) shipModelMatrix else shipRenderMatrix, 0
+        )
         if (trailNacelleCSLoc >= 0) GLES30.glUniform2f(trailNacelleCSLoc, nacCos, nacSin)
         if (trailTurnCurveLoc >= 0) GLES30.glUniform2f(trailTurnCurveLoc, turnCurveX, turnCurveY)
         if (trailCamPosLoc >= 0) GLES30.glUniform3f(trailCamPosLoc, camPosX, camPosY, camPosZ)
@@ -1057,7 +1061,9 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
         // Pass C: Additive depth-occluded navigation beacons and nozzle core flares.
         GLES30.glUseProgram(beaconProgram)
         if (beaconViewProjLoc >= 0) GLES30.glUniformMatrix4fv(beaconViewProjLoc, 1, false, viewProjMatrix, 0)
-        if (beaconModelLoc >= 0) GLES30.glUniformMatrix4fv(beaconModelLoc, 1, false, shipRenderMatrix, 0)
+        if (beaconModelLoc >= 0) GLES30.glUniformMatrix4fv(
+            beaconModelLoc, 1, false, if (isDiscovery) shipModelMatrix else shipRenderMatrix, 0
+        )
         if (beaconNacelleCSLoc >= 0) GLES30.glUniform2f(beaconNacelleCSLoc, nacCos, nacSin)
         if (beaconCamRightLoc >= 0) GLES30.glUniform3f(beaconCamRightLoc, rightX, rightY, rightZ)
         if (beaconCamUpLoc >= 0) GLES30.glUniform3f(beaconCamUpLoc, upX, upY, upZ)

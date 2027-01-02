@@ -1220,10 +1220,10 @@ class StarshipMesh {
         uploadHull(sb, g)
         uploadTrails(
             sb, listOf(
-                TrailSpec(Vec3(0.78f, 0.165f, -1.788f), 0.054f, 1.50f, 4.45f, 0.50f, 15.0f, 0f),
-                TrailSpec(Vec3(-0.78f, 0.165f, -1.788f), 0.054f, 1.50f, 4.45f, 0.50f, 15.0f, 0f),
-                TrailSpec(Vec3(0.848f, 0.165f, -1.56f), 0.020f, 1.28f, 3.5f, 0.64f, 21.0f, 1f),
-                TrailSpec(Vec3(-0.848f, 0.165f, -1.56f), 0.020f, 1.28f, 3.5f, 0.64f, 21.0f, 1f),
+                TrailSpec(Vec3(0.78f, 0.165f, -1.788f), 0.080f, 1.75f, 7.2f, 0.24f, 18.0f, 0f),
+                TrailSpec(Vec3(-0.78f, 0.165f, -1.788f), 0.080f, 1.75f, 7.2f, 0.24f, 18.0f, 0f),
+                TrailSpec(Vec3(0.848f, 0.165f, -1.56f), 0.032f, 1.40f, 5.8f, 0.34f, 23.0f, 1f),
+                TrailSpec(Vec3(-0.848f, 0.165f, -1.56f), 0.032f, 1.40f, 5.8f, 0.34f, 23.0f, 1f),
                 TrailSpec(Vec3(0.41f, 0.095f, -0.205f), 0.046f, 1.08f, 0.86f, 2.20f, 14.5f, 2f),
                 TrailSpec(Vec3(-0.41f, 0.095f, -0.205f), 0.046f, 1.08f, 0.86f, 2.20f, 14.5f, 2f)
             )
