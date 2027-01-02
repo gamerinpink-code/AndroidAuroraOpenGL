@@ -1343,12 +1343,12 @@ object Presets {
             float surgeLen = 1.0 + clamp(uWarpSurge, 0.0, 2.2) * ((type < 1.5) ? 0.95 : 0.35);
             float stretch = (1.0 + uBass * 0.14 + uBeat * 0.10) * surgeLen;
 
-            // Discovery's hull is rendered from a high-unit source model with a
-            // 0.0045 render scale. Its trails share that transform, so compensate
-            // their local length and width to keep the wakes visible at ship scale.
-            float discoveryScale = (uShipType > 2.5 && uShipType < 3.5) ? 100.0 : 1.0;
-            float len = aStyle.x * stretch * discoveryScale;
-            float renderWidth = baseWidth * discoveryScale;
+            // Discovery's trail anchors and dimensions are already authored in
+            // the same source-model coordinates as its hull. The shared uModel
+            // transform applies the 0.0045 hull scale to both. Extra compensation
+            // here sends the ribbons far beyond the nacelles and out of the view.
+            float len = aStyle.x * stretch;
+            float renderWidth = baseWidth;
             // NX-01 and Discovery nacelle wakes remain straight and parallel to
             // their longitudinal axis; the flight-turn curve must not pull them
             // sideways or hide them behind the ship at oblique views.
