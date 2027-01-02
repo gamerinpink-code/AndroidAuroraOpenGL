@@ -718,9 +718,12 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             val yawRate = (nextYaw - shipYaw) / eps
             val pitchRate = (nextPitch - shipPitch) / eps
 
-            // Keep the vessel upright during cruise. Any future manoeuvre bank
-            // must be an explicit, short-lived event, never a continuous yaw response.
-            val shipRoll = 0f
+            // Gentle alternating flight banks. This is independent of the camera orbit:
+            // the ship leans into broad course corrections, then eases naturally upright.
+            // The low-frequency roll avoids a permanent turn or a rapid music-driven wobble.
+            val bankWave = sin(t * 0.235f + 0.35f)
+            val shipRoll = (bankWave * 0.145f + (-yawRate * 0.42f))
+                .coerceIn(-0.19f, 0.19f)
 
             // Keep the exhaust wake almost straight during ordinary flight.
             // Large turn-curve values made the nacelle ribbons flare sideways.
@@ -778,28 +781,34 @@ class AuroraGLRenderer(private val context: Context, private val audioEngine: Au
             warpUpX = shipModelMatrix[4]; warpUpY = shipModelMatrix[5]; warpUpZ = shipModelMatrix[6]
             warpFwdX = sfx; warpFwdY = sfy; warpFwdZ = sfz
 
-            // Stable aft chase camera: no orbit cycle, no sweeping side aim and
-            // no timed overhead pass. The camera follows the ship's heading while
-            // keeping a constant, level horizon and a predictable composition.
+            // Slow, continuous showcase orbit: aft -> side -> bow -> side -> aft.
+            // A cosine path reaches both ends with zero velocity, so there is no snap-back.
+            // It deliberately uses the heading-only matrix, not the ship's banked matrix.
             val isDiscoveryView = starshipIndex == StarshipMesh.SHIP_DISCOVERY
             val baseCamDist = StarshipMesh.FLEET[starshipIndex.coerceIn(0, StarshipMesh.SHIP_COUNT - 1)].camDist
             val camDist = baseCamDist * if (isDiscoveryView) 0.92f else 0.98f
-            val camEl = 0.13f
-            val ox = 0f
-            val oy = sin(camEl) * camDist
-            val oz = -cos(camEl) * camDist
+            val orbitProgress = 0.5f - 0.5f * cos(shipPhase * 0.045f)
+            val orbitAngle = orbitProgress * PI.toFloat()
+            val camEl = 0.13f + 0.025f * sin(t * 0.19f)
+            val cameraDriftX = sin(t * 0.31f) * camDist * 0.035f
+            val cameraDriftY = sin(t * 0.23f + 0.8f) * camDist * 0.018f
+            val ox = sin(orbitAngle) * camDist + cameraDriftX
+            val oy = sin(camEl) * camDist + cameraDriftY
+            val oz = -cos(orbitAngle) * cos(camEl) * camDist
 
-            val shakeMag = (shipBass * shipBass * 0.0015f + shipBeat * 0.0015f).coerceAtMost(0.0035f)
-            val shakeX = sin(shipPhase * 22.0f) * shakeMag
-            val shakeY = cos(shipPhase * 27.0f) * shakeMag * 0.45f
+            // Restrained audio-linked camera float, not a shake or a forced turn.
+            val shakeMag = (shipBass * shipBass * 0.0012f + shipBeat * 0.0010f).coerceAtMost(0.0028f)
+            val shakeX = sin(shipPhase * 1.7f) * shakeMag
+            val shakeY = cos(shipPhase * 1.3f) * shakeMag * 0.45f
 
-            // Place the camera behind the ship in its local heading frame.
+            // Camera orbit is transformed by ship heading only; ship roll remains visible
+            // as a separate manoeuvre and cannot drag the camera around with it.
             camPosX = headRotMatrix[0] * ox + headRotMatrix[4] * oy + headRotMatrix[8] * oz + shakeX
             camPosY = headRotMatrix[1] * ox + headRotMatrix[5] * oy + headRotMatrix[9] * oz + shakeY
             camPosZ = headRotMatrix[2] * ox + headRotMatrix[6] * oy + headRotMatrix[10] * oz
 
-            // Aim just ahead of the ship centre. The target does not sweep around
-            // the screen, so the vessel remains framed consistently through a track.
+            // Keep the look target just ahead of the ship so the orbit reveals the bow
+            // without changing the ship's own direction of travel.
             val lx = 0f
             val ly = 0.055f
             val lz = 0.42f
